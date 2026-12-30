@@ -18,11 +18,10 @@ Panel {
     implicitHeight: icon.implicitHeight
     readonly property string homeDir: Quickshell.env("HOME")
     readonly property string configDir: Quickshell.env("XDG_CONFIG_HOME") || homeDir + "/.config"
-    readonly property string dataDir: Quickshell.env("XDG_DATA_HOME") || homeDir + "/.local/share"
     property var policy: Scope.load(preferences.text())
     property bool saveFailed: false
     readonly property bool audible: policy.sound
-    readonly property bool available: addon.text().includes("Library=")
+    readonly property bool available: ime.result === 0 && !ime.running
     property var runningApps: []
     function save(scope, apps, sound) {
         const next = {scope: scope, apps: apps, sound: sound}
@@ -39,12 +38,23 @@ Panel {
         onFileChanged: reload()
         onSaveFailed: { root.saveFailed = true; reload() }
     }
-    FileView {
-        id: addon
-        path: root.dataDir + "/fcitx5/addon/autopilot.conf"
-        printErrors: false
-        watchChanges: true
-        onFileChanged: reload()
+    // Check on open. Only an explicit click may build code and restart Fcitx.
+    // Keep the process outside the draft so closing the panel is harmless.
+    Process {
+        id: ime
+        property int result: -1
+        property bool installing: false
+        readonly property string helper: decodeURIComponent(Qt.resolvedUrl("scripts/ime").toString().replace(/^file:\/\//, ""))
+        function run(install) {
+            if (running) return
+            installing = install
+            command = ["timeout", install ? "120" : "3", helper, install ? "install" : "status"]
+            running = true
+        }
+        onExited: code => {
+            result = code
+            if (code === 0 && root.opened && root.policy.scope === "apps") listApps.running = true
+        }
     }
     Process {
         id: listApps
@@ -57,7 +67,7 @@ Panel {
         }
     }
     onOpenedChanged: {
-        if (opened && policy.scope === "apps") listApps.running = true
+        if (opened) ime.run(false)
         if (!opened) runningApps = []
     }
     property bool audioError: false
@@ -146,8 +156,7 @@ Panel {
                     id: scopes
                     options: ["panel","apps","system"].map(m => ({value:m, label:strings.t(m)}))
                     value: root.policy.scope
-                    enabled: root.available
-                    opacity: enabled ? 1 : 0.55
+                    visible: root.available
                     onChanged: value => {
                         root.save(value,root.policy.apps,root.audible)
                         if (value === "apps") listApps.running = true
@@ -158,8 +167,41 @@ Panel {
                     width: parent.width
                     wrapMode: Text.Wrap
                     opacity: 0.85
-                    text: strings.t(root.saveFailed ? "saveError" : !root.available ? "install"
-                                    : root.policy.scope === "panel" ? "local" : "terminal")
+                    text: {
+                        if (root.saveFailed) return strings.t("saveError")
+                        if (ime.running) return strings.t(ime.installing ? "installing" : "checking")
+                        if (root.available) return strings.t(root.policy.scope === "panel" ? "local" : "terminal")
+                        switch (ime.result) {
+                        case 10: return strings.t("missing")
+                        case 11: return strings.t("outdated")
+                        case 12: return strings.t("inactive")
+                        case 13: return strings.t("dependencies")
+                        case 14: return strings.t("busy")
+                        default: return strings.t("installError")
+                        }
+                    }
+                }
+                Caption {
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    visible: !root.available && !ime.running
+                    text: strings.t("restart").arg(strings.t(root.policy.scope))
+                }
+                Row {
+                    visible: !root.available && !ime.running
+                    spacing: Style.space(6)
+                    Button {
+                        focusable: true
+                        bordered: true
+                        text: strings.t(ime.result === 10 ? "install" : "repair")
+                        onClicked: ime.run(true)
+                    }
+                    Button {
+                        visible: root.policy.scope !== "panel"
+                        focusable: true
+                        text: strings.t("panel")
+                        onClicked: root.save("panel", root.policy.apps, root.audible)
+                    }
                 }
                 Flickable {
                     id: appList

@@ -8,7 +8,7 @@
 
 ## Start here
 
-Click the keyboard icon or run `omarchy-shell guydada.autopilot toggle`. Scope and sound preferences persist. The panel works by itself. Other apps require the optional Fcitx module below.
+Click the keyboard icon or run `omarchy-shell guydada.autopilot toggle`. The panel works by itself. For other apps, click **Install Fcitx module**, then choose **Selected apps** or **System-wide**. Scope and sound preferences persist.
 
 | Scope | Where correction runs |
 | --- | --- |
@@ -33,14 +33,19 @@ omarchy plugin add https://github.com/Guydada/omarchy-autopilot.git
 omarchy plugin enable guydada.autopilot --after omarchy.keyboard-layout
 ```
 
-For app scopes, review [the module](ime/pilot.cpp) and [privacy notes](SECURITY.md). Requires Omarchy's Fcitx 5 service, g++, pkg-config, Python 3 and json-c. The command builds locally and restarts the user input service. Finish any pending composition first.
+For app scopes, review [the module](ime/pilot.cpp) and [privacy notes](SECURITY.md). Setup requires Omarchy's Fcitx 5 service, g++, pkg-config, Python 3 and json-c. Finish typing before clicking **Install Fcitx module**. The button builds locally, restarts your input service and checks that Fcitx loaded the module. Fresh installs start in **Panel only**. Reinstalling restores your saved scope.
+
+Opening the panel checks the module without restarting anything. After `omarchy plugin update guydada.autopilot`, open the panel and click **Repair Fcitx module** if prompted. This also handles a missing library or an older installation. If you still see the previous widget, run `omarchy restart shell`.
+
+For terminal setup or to see build errors, run the same installer directly.
 
 ```sh
 cd ~/.config/omarchy/plugins/guydada.autopilot
 scripts/ime install
+scripts/ime status
 ```
 
-Update with `omarchy plugin update guydada.autopilot`. Rebuild the optional module with `scripts/ime install` after updates. Run `omarchy restart shell` to refresh cached widgets. Run `scripts/ime remove` before removing the plugin.
+If Fcitx fails to load the module, check `journalctl --user -u omarchy-fcitx5.service -b`. Run `scripts/ime remove` before removing the plugin.
 
 ## Limits
 

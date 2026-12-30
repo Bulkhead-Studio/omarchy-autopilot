@@ -7,15 +7,48 @@ root=$PWD
 lib="$HOME/.local/lib/omarchy-autopilot"
 addon="${XDG_DATA_HOME:-$HOME/.local/share}/fcitx5/addon/autopilot.conf"
 config="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy"
+unit=omarchy-fcitx5.service
+
+# The module embeds both the detector and the absolute helper path.
+build_id() {
+  { printf '%s\n' "$root"; sha256sum scripts/ime ime/pilot.cpp ime/policy.h Model.js Openings.js; } |
+    sha256sum | cut -d' ' -f1
+}
+
+# An active service alone doesn't mean Fcitx loaded this particular build.
+loaded() {
+  local pid
+  pid=$(systemctl --user show -p MainPID --value "$unit") || return 1
+  [[ $pid =~ ^[1-9][0-9]*$ ]] &&
+    grep -F " $lib/libautopilot.so" "/proc/$pid/maps" | grep -E '/libautopilot\.so$' >/dev/null
+}
+
+# Exit codes are shared with the panel. Never restart the service on a check.
+fail() { echo "$2" >&2; exit "$1"; }
 case ${1:-} in
+  status)
+    [[ -e $addon || -e $lib/libautopilot.so ]] || fail 10 "App module not installed"
+    [[ -s $lib/libautopilot.so ]] && grep -Fxq "Library=$lib/libautopilot" "$addon" &&
+      grep -Fxq "# Autopilot build $(build_id)" "$addon" || fail 11 "App module needs rebuilding"
+    loaded || fail 12 "Fcitx has not loaded the app module"
+    echo "App module loaded"
+    exit 0 ;;
   remove)
     rm -f -- "$addon" "$lib/libautopilot.so"
-    systemctl --user restart omarchy-fcitx5.service
+    systemctl --user restart "$unit"
     exit ;;
   stage) root=${2:?} ;;
   install) ;;
-  *) echo "Usage: scripts/ime install|remove" >&2; exit 2 ;;
+  *) echo "Usage: scripts/ime status|install|remove" >&2; exit 2 ;;
 esac
+for tool in g++ python3 pkg-config; do
+  command -v "$tool" >/dev/null || fail 13 "Missing build tool: $tool"
+done
+pkg-config --exists Fcitx5Core json-c || fail 13 "Missing Fcitx5Core or json-c development files"
+mkdir -p "$lib" "$(dirname "$addon")" "$config"
+exec 9>"$lib/install.lock"
+flock -n 9 || fail 14 "An installation is already in progress"
+build=$(build_id)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 python3 - "$tmp" "$root" <<'PY'
@@ -41,8 +74,8 @@ with Path(sys.argv[1],"table.h").open("a") as header:
 PY
 g++ -std=c++20 -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-z,defs -I"$tmp" ime/pilot.cpp \
   $(pkg-config --cflags --libs Fcitx5Core json-c) -o "$tmp/libautopilot.so"
-mkdir -p "$lib" "$(dirname "$addon")" "$config"
 cat > "$tmp/addon" <<CFG
+# Autopilot build $build
 [Addon]
 Name=אוטוPilot
 Comment=Compose Hebrew-layout corrections in supported text fields
@@ -55,8 +88,13 @@ Configurable=False
 CFG
 install -m 755 "$tmp/libautopilot.so" "$lib/libautopilot.new"
 mv -f "$lib/libautopilot.new" "$lib/libautopilot.so"
-install -m 644 "$tmp/addon" "$addon"
+install -m 644 "$tmp/addon" "$addon.new"
+mv -f "$addon.new" "$addon"
 if [[ $1 == install ]]; then
-  systemctl --user restart omarchy-fcitx5.service
-  systemctl --user is-active --quiet omarchy-fcitx5.service
+  systemctl --user restart "$unit" || fail 12 "Could not restart $unit"
+  for attempt in {1..20}; do
+    if loaded; then echo "App module loaded"; exit 0; fi
+    sleep 0.1
+  done
+  fail 12 "Check journalctl --user -u $unit for module loading errors"
 fi

@@ -1,0 +1,63 @@
+#!/bin/bash
+# Exercise the real installer and Fcitx loader without a desktop or user bus.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+lab=$(mktemp -d)
+cleanup() {
+  if [[ -s $lab/pid ]]; then kill "$(cat "$lab/pid")" 2>/dev/null || true; fi
+  rm -rf -- "$lab"
+}
+trap cleanup EXIT
+export HOME="$lab/home" XDG_CONFIG_HOME="$lab/config" XDG_DATA_HOME="$lab/data"
+export PATH="$lab:$PATH" lab
+mkdir -p "$XDG_CONFIG_HOME/omarchy"
+prefs="$XDG_CONFIG_HOME/omarchy/autopilot.json"
+printf '{"scope":"system","apps":[],"sound":false}\n' > "$prefs"
+cp "$prefs" "$lab/original"
+cat > "$lab/systemctl" <<'SH'
+#!/bin/bash
+set -eu
+case "$*" in
+  "--user restart omarchy-fcitx5.service")
+    if [[ -s $lab/pid ]]; then kill "$(cat "$lab/pid")"; rm "$lab/pid"; fi
+    [[ -f $XDG_DATA_HOME/fcitx5/addon/autopilot.conf ]] || exit 0
+    env -i PATH=/usr/bin HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" \
+      fcitx5 -D -k --disable all --enable keyboard,autopilot 9>&- >"$lab/log" 2>&1 &
+    echo "$!" > "$lab/pid" ;;
+  "--user show -p MainPID --value omarchy-fcitx5.service")
+    cat "$lab/pid" ;;
+  *) exit 1 ;;
+esac
+SH
+chmod +x "$lab/systemctl"
+expect() {
+  local code=0
+  scripts/ime "$2" > "$lab/result" 2>&1 || code=$?
+  if [[ $code != "$1" ]]; then
+    cat "$lab/result" >&2
+    echo "Expected $1 from $2, got $code" >&2
+    exit 1
+  fi
+}
+expect 10 status
+[[ ! -d $HOME/.local ]]
+ln -s /usr/bin/false "$lab/pkg-config"
+expect 13 install
+rm "$lab/pkg-config"
+expect 0 install
+expect 0 status
+grep -q 'Loaded addon autopilot' "$lab/log"
+addon="$XDG_DATA_HOME/fcitx5/addon/autopilot.conf"
+sed -i '/^# Autopilot build/d' "$addon"
+expect 11 status
+rm "$HOME/.local/lib/omarchy-autopilot/libautopilot.so"
+expect 11 status
+expect 0 install
+expect 0 status
+kill "$(cat "$lab/pid")"
+rm "$lab/pid"
+expect 12 status
+expect 0 remove
+expect 10 status
+cmp "$prefs" "$lab/original"
+echo "Verified setup, missing dependencies, real Fcitx load, repair, inactive service, removal and saved preferences"

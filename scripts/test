@@ -7,6 +7,7 @@ export QT_QPA_PLATFORM=offscreen
 /usr/lib/qt6/bin/qmltestrunner -input tests
 tmp=$(mktemp -d)
 trap 'rm -f "$tmp/keys"; rmdir "$tmp"' EXIT
-g++ -std=c++17 tests/keys.cpp $(pkg-config --cflags --libs Qt6Quick) -o "$tmp/keys"
+g++ -std=c++17 -fPIC tests/keys.cpp $(pkg-config --cflags --libs Qt6Quick) -o "$tmp/keys"
 "$tmp/keys"
 tests/layout
+tests/setup
