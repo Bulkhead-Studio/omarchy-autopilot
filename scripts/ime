@@ -71,7 +71,7 @@ def literal(word):
     return 'U'+json.dumps(word.translate(keys),ensure_ascii=False)
 with Path(sys.argv[1],"table.h").open("a") as header:
     profiles = json.loads(Path("Languages.js").read_text().split("const profiles = ",1)[1])
-    vocab = {}
+    vocab, prefixes = {}, {}
     header.write("struct Profile { std::string_view id; std::u32string_view chars; };\nconstexpr Profile profiles[]={\n")
     for index, (lang, data) in enumerate(profiles.items()):
         header.write("{" + json.dumps(lang) + ",U" + json.dumps(data["chars"],ensure_ascii=False) + "},\n")
@@ -79,15 +79,20 @@ with Path(sys.argv[1],"table.h").open("a") as header:
             for suffix in data["suffixes"][start+1:end-1].split(" "):
                 word = prefix + suffix
                 vocab[word] = index if word not in vocab else None
+                for n in range(2, len(word)):
+                    key = word[:n]
+                    prefixes[key] = prefixes.get(key, 0) | (1 << index)
     header.write("};\nconstexpr char words[]=\n")
-    offsets = []
+    offsets, masks = [], []
     size = 0
     for word,index in sorted(vocab.items()):
         if index is not None:
+            masks.append(prefixes.get(word, 0))
             offsets.append(size)
             header.write(json.dumps(str(index)+word)[:-1] + '\\0"\n')
             size += len(word)+2
     header.write(";\nconstexpr unsigned wordOffsets[]={" + ",".join(map(str,offsets)) + "};\n")
+    header.write("constexpr unsigned char prefixMasks[]={" + ",".join(map(str,masks)) + "};\n")
     for name in ["soft","protect"]:
         header.write("constexpr std::u32string_view "+name+"[]={"+','.join(map(literal,rules[name]))+"};\n")
     pairs=['{'+literal(a)+','+literal(b)+'}' for a,words in rules["follow"].items() for b in words]

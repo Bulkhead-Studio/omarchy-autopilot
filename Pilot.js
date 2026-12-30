@@ -96,14 +96,19 @@ function candidate(state,c) {
 // All layouts share the same ordered physical keys. A word shared by two
 // languages is ambiguous even when one is disabled. Never break ties by order.
 const layouts = Object.keys(Languages.profiles)
-function language(word) {
+function language(word, typing) {
     if (word.length < 2 || word.length > 16) return ""
     const key = word.slice(0,2), token = " " + word.slice(2) + " "
     let found = ""
     for (const id of layouts) {
         const profile = Languages.profiles[id]
         const range = profile.ranges[key]
-        if (!range || !profile.suffixes.slice(range[0],range[1]).includes(token)) continue
+        if (!range) continue
+        const suffixes = profile.suffixes.slice(range[0],range[1])
+        // After a short opener, a prefix in the active layout may become a real
+        // word (e.g. "tbh thi" followed by "s"). Wait for its boundary.
+        if (id === typing && suffixes.includes(token.slice(0,-1))) return ""
+        if (!suffixes.includes(token)) continue
         if (found) return ""
         found = id
     }
@@ -138,10 +143,13 @@ function stream() {
 }
 function push(state,c,from) {
     if (c === " ") {
+        let confirmed = ""
         if (state.word) {
             const id = language(state.word)
             if (!id || id === from || id !== state.previous)
                 state.span = state.letters = 0
+            if (id && id === state.previous && state.letters + state.word.length >= 6)
+                confirmed = id
             state.previous = id !== from ? id : ""
             if (state.previous) {
                 state.letters += state.word.length
@@ -150,12 +158,12 @@ function push(state,c,from) {
             state.word = ""
         }
         if (state.span) state.span++
-        return ""
+        return confirmed
     }
     const i = Languages.profiles[from].chars.indexOf(c)
     if (state.word.length <= 16) state.word += Languages.profiles.us.chars[i]
     if (!state.previous || state.letters + state.word.length < 6 || state.word.length < 2) return ""
-    return language(state.word) === state.previous ? state.previous : ""
+    return language(state.word,state.letters <= 3 ? from : "") === state.previous ? state.previous : ""
 }
 
 // Keep identifiers, URL fragments, paths and command lines out of new routes.

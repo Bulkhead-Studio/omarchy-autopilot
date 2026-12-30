@@ -28,6 +28,7 @@ TestCase {
     function test_routes_data() {
         return [
             ["us","il","akuo guko","שלום עולם"],
+            ["us","il","tbh tuvc t, vneks, akh","אני אוהב את המקלדת שלי"],
             ["us","il","akuo nv akunl","שלום מה שלומך"],
             ["us","il","cuer yuc","בוקר טוב"],
             ["us","il",",usv rcv","תודה רבה"],
@@ -78,7 +79,7 @@ TestCase {
     }
     function test_preserve_data() {
         const rows = {
-          us:["a","akuo","akuo x","ghbdtn","hello world","how are you doing today",
+          us:["a","tbh","tbh this looks good","akuo","akuo x","ghbdtn","hello world","how are you doing today",
               "bonjour tout le monde","buenos dias amigos","como estas hoy","guten morgen welt",
               "ciao a tutti","ola bom dia","good morning everyone","git push origin main",
               "npm run dev","sudo echo akuo guko","https://akuo guko","/tmp/akuo guko",

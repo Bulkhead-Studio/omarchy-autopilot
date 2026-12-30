@@ -16,6 +16,16 @@ def preedit_changed(_, text):
     if text:
         Path("preedit-seen").touch()
 entry.connect("preedit-changed", preedit_changed)
+if os.environ["CLIENT"] in ("slow", "slow-changed"):
+    # Hold only this synthetic GTK editor while Fcitx receives the rest of
+    # the phrase. The old text must never be replaced after an outside edit.
+    def pause(widget):
+        if widget.get_text() == "tbh ":
+            GLib.usleep(180000)
+            if os.environ["CLIENT"] == "slow-changed":
+                widget.set_text("bad ")
+                widget.set_position(-1)
+    entry.connect("changed", pause)
 if os.environ["CLIENT"] == "changed":
     def replace(widget):
         widget.set_text("fixed")

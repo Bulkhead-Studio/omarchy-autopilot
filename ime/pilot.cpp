@@ -56,19 +56,24 @@ struct Phrase : InputContextProperty {
   bool bridge = false;
   routes::Id from, to;
   routes::Stream stream;
+  size_t waitingAt = std::string_view::npos;
   uint64_t deadline = 0, revision = 0;
   Policy detection;
   std::unique_ptr<EventSourceTime> timer;
+  std::unique_ptr<EventSource> resume;
   void clear() {
     pending.clear();
     from = to = {};
     stream.clear();
+    waitingAt = std::string_view::npos;
     tracking = false;
     evidence = {};
     composing = armed = bridge = false;
     deadline = 0;
     if (timer)
       timer->setEnabled(false);
+    if (resume)
+      resume->setEnabled(false);
   }
   std::string text(bool convert,
                    size_t length = std::u32string_view::npos) const {
@@ -202,21 +207,15 @@ class Pilot final : public AddonInstance {
     ic->inputPanel().setClientPreedit(t);
     ic->updatePreedit();
   }
-  static bool matches(const SurroundingText &field, std::string_view suffix,
-                      bool checkProse) {
+  static std::string_view beforeCursor(const SurroundingText &field) {
     if (!field.isValid() || field.anchor() != field.cursor() || !field.cursor())
-      return false;
+      return {};
     const auto &content = field.text();
-    if (content.empty())
-      return false;
     const auto size = utf8::lengthValidated(content);
     if (size == utf8::INVALID_LENGTH || size < field.cursor())
-      return false;
+      return {};
     auto end = utf8::ncharByteLength(content.begin(), field.cursor());
-    auto before = std::string_view(content).substr(0, end);
-    return before.ends_with(suffix) &&
-           (!checkProse ||
-            routes::prose(before.substr(0, before.size() - suffix.size())));
+    return std::string_view(content).substr(0, end);
   }
 
   static void finish(InputContext *ic, Phrase *p, bool keep) {
@@ -262,6 +261,54 @@ class Pilot final : public AddonInstance {
     if (policy.sound)
       startProcess({"/usr/bin/timeout", "1", "/usr/bin/pw-play",
                     std::string(root) + "/assets/chirp.wav"});
+  }
+  void apply(InputContext *ic, Phrase *p, const Policy &policy, int previous) {
+    const auto from = p->from, to = p->to;
+    const auto text = p->text(true);
+    const bool composing = p->composing;
+    p->clear();
+    p->from = from;
+    p->to = to;
+    p->bridge = true;
+    expire(ic, p, 500000);
+    if (composing)
+      show(ic, "");
+    else
+      ic->deleteSurroundingText(-previous, previous);
+    ic->commitString(text);
+    switchLayout(policy, from, to);
+  }
+
+  // A batch of key events can outrun Electron's surrounding-text updates.
+  // Never hold a key. Wait for the editor to confirm the entire suffix at
+  // the original offset, or abandon the correction on any disagreement.
+  void updated(InputContext *ic) {
+    auto p = ic->propertyFor(&property);
+    if (!p || p->waitingAt == std::string_view::npos)
+      return;
+    const auto before = beforeCursor(ic->surroundingText());
+    if (!supported(ic) || !ic->inputPanel().clientPreedit().empty() ||
+        !ic->capabilityFlags().testAny(CapabilityFlag::SurroundingText) ||
+        now(CLOCK_MONOTONIC) >= p->deadline || before.size() <= p->waitingAt ||
+        !routes::prose(before.substr(0, p->waitingAt))) {
+      p->clear();
+      return;
+    }
+    const auto observed = before.substr(p->waitingAt);
+    const auto raw = p->text(false);
+    if (!raw.starts_with(observed)) {
+      p->clear();
+      return;
+    }
+    if (observed != raw)
+      return;
+    const auto policy = Policy::read(ic->program());
+    if (!policy.allowed || !policy.includes(p->from) ||
+        !policy.includes(p->to) || !Policy::compatible(p->from, p->to)) {
+      p->clear();
+      return;
+    }
+    apply(ic, p, policy, p->pending.size());
   }
   void agent(InputContext *ic, Phrase *p, const Key &key) {
     if (key.states().testAny(KeyState::SimpleMask)) {
@@ -398,6 +445,14 @@ class Pilot final : public AddonInstance {
     }
     const bool mapped = routes::chars(p->from).find(c) != routes::Id::npos;
     if (!mods && (mapped || c == ' ')) {
+      if (p->waitingAt != std::string_view::npos) {
+        if (p->pending.size() < 48 && now(CLOCK_MONOTONIC) < p->deadline) {
+          p->pending += c;
+          expire(ic, p, 500000);
+        } else
+          p->clear();
+        return;
+      }
       p->pending += c;
       p->composing = terminal;
       if (terminal)
@@ -441,10 +496,8 @@ class Pilot final : public AddonInstance {
           finish(ic, p, true);
           return;
         }
-        const auto text = p->text(true);
         int previous = p->pending.size() - 1;
         if (!terminal) {
-          p->pending.pop_back();
           if (!ic->capabilityFlags().testAny(CapabilityFlag::SurroundingText) ||
               !ic->surroundingText().isValid()) {
             // No dependable edit range. Preserve the draft and switch only.
@@ -453,23 +506,25 @@ class Pilot final : public AddonInstance {
               switchLayout(policy, from, to);
             return;
           }
-          if (!matches(ic->surroundingText(), p->text(false), !originalPair)) {
+          const auto before = beforeCursor(ic->surroundingText());
+          const auto expected = p->text(false, previous);
+          if (!before.ends_with(expected)) {
+            if (!originalPair)
+              p->waitingAt = routes::lagStart(before, expected);
+            if (p->waitingAt != std::string_view::npos)
+              expire(ic, p, 500000);
+            else
+              p->clear();
+            return;
+          }
+          if (!originalPair && !routes::prose(before.substr(
+                                   0, before.size() - expected.size()))) {
             p->clear();
             return;
           }
           e.filterAndAccept();
         }
-        p->clear();
-        p->from = from;
-        p->to = to;
-        p->bridge = true;
-        expire(ic, p, 500000);
-        if (terminal)
-          show(ic, "");
-        else
-          ic->deleteSurroundingText(-previous, previous);
-        ic->commitString(text);
-        switchLayout(policy, from, to);
+        apply(ic, p, policy, previous);
       } else if (p->pending.size() >= 48)
         finish(ic, p, true);
       else {
@@ -506,6 +561,24 @@ public:
     handlers.push_back(i->watchEvent<EventType::InputContextKeyEvent>(
         EventWatcherPhase::PreInputMethod,
         [this](KeyEvent &event) { key(event); }));
+    handlers.push_back(
+        i->watchEvent<EventType::InputContextSurroundingTextUpdated>(
+            EventWatcherPhase::PostInputMethod,
+            [this](SurroundingTextUpdatedEvent &event) {
+              auto ic = event.inputContext();
+              auto p = ic->propertyFor(&property);
+              if (!p || p->waitingAt == std::string_view::npos)
+                return;
+              // Wayland delivers surrounding text before the corresponding
+              // done event. Commit on the next loop with its updated serial.
+              if (!p->resume)
+                p->resume = instance->eventLoop().addDeferEvent(
+                    [this, ic](EventSource *) {
+                      updated(ic);
+                      return true;
+                    });
+              p->resume->setOneShot();
+            }));
     for (auto type :
          {EventType::InputContextFocusOut, EventType::InputContextReset,
           EventType::InputContextCapabilityAboutToChange,

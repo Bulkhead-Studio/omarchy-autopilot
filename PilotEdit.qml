@@ -156,7 +156,8 @@ TextEdit {
         idle.restart()
         since++
         const target = lookup ? Pilot.push(stream,c,from) : ""
-        if (c === " ") {
+        const route = target && !(legacy && target === "us") && languages.includes(target)
+        if (c === " " && !route) {
             if (legacy && stream.previous !== "ru") {
                 const context = Pilot.context(getText(start,length),stream)
                 awaitingWord = context.waiting
@@ -167,7 +168,7 @@ TextEdit {
         }
         let warn = false, likely = false
         ready = false
-        if (target && !(legacy && target === "us") && languages.includes(target)) {
+        if (route) {
             const offset = length - stream.span - stream.word.length
             if (Pilot.prose(getText(Math.max(0,offset-256),offset))) {
                 start = offset

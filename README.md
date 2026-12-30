@@ -34,7 +34,7 @@ Under **Layouts**, choose at least two installed standard layouts. Autopilot ena
 | Selected apps | Choose from open app IDs. Click a checked ID to remove it. A browser rule covers the whole browser. |
 | System-wide | Supported Fcitx fields, excluding fields marked sensitive, password, URL, email, numeric or input-method disabled. |
 
-**Text fields.** Typing appears immediately without an input-method underline. A likely mistake is replaced only if the field reports the exact expected text at the cursor and there is no selection. A changed range cancels correction. The detector keeps up to five seconds of continuity between keystrokes. For ambiguous openings such as `גם` (“also” or the keys for “do”), it checks the next word before including the opening. Without surrounding-text support, only Hebrew to English detection can signal and switch layouts. It leaves the text alone.
+**Text fields.** Typing appears immediately without an input-method underline. A likely mistake is replaced only if the field reports the exact expected text at the cursor and there is no selection. When an editor reports keystrokes in batches, Autopilot waits for the full phrase at the original position. A changed range cancels correction. The detector keeps up to five seconds of continuity between keystrokes. For ambiguous openings such as `גם` (“also” or the keys for “do”), it checks the next word before including the opening. Without surrounding-text support, only Hebrew to English detection can signal and switch layouts. It leaves the text alone.
 
 **Codex CLI.** Terminal features only handle English typed on the Hebrew layout. In Omarchy’s dedicated Foot agent window, automatic detection signals and switches to English for subsequent keystrokes. It leaves the terminal draft intact. The [foreground check](scripts/codex-switch) requires the packaged Codex binary running directly under Foot. It excludes tmux, wrappers and ordinary shells.
 
@@ -55,7 +55,7 @@ omarchy plugin enable guydada.autopilot --after omarchy.keyboard-layout
 
 For app scopes, review [the module](ime/pilot.cpp) and [privacy notes](SECURITY.md). Setup requires Omarchy's Fcitx 5 service, g++, pkg-config, Python 3 and json-c. Finish typing before clicking **Install Fcitx module**. The button builds locally, restarts your input service and checks that Fcitx loaded the module. Fresh installs start in **Panel only**. Reinstalling restores your saved scope.
 
-Opening the panel checks the module without restarting anything. After `omarchy plugin update guydada.autopilot`, open the panel and click **Repair Fcitx module** if prompted. This also handles a missing library or an older installation. If you still see the previous widget, run `omarchy restart shell`.
+Opening the panel checks the module without restarting anything. After `omarchy plugin update guydada.autopilot`, open the panel and click **Repair Fcitx module** if prompted. This also handles a missing library or an older installation. If the widget still shows the previous version or the layout buttons are missing, run `omarchy restart shell` to reload the widget and refresh keyboard information.
 
 For terminal setup or to see build errors, run the same installer directly.
 

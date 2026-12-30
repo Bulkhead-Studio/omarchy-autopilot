@@ -50,6 +50,10 @@ int main() {
   assert(detect(U"флгщ пглщ", "ru") == "il");
   assert(detect(U"עינגאמ הני", "il") == "ru");
   assert(detect(U"יקךךם 'םרךג", "il") == "us");
+  assert(detect(U"tbh tuvc", "us") == "il");
+  assert(detect(U"tbh this looks good", "us").empty());
+  assert(detect(U"tbh thi", "us").empty());
+  assert(detect(U"tbh thi ", "us") == "il");
   assert(detect(U"hello world", "us").empty());
   assert(detect(U"привет мир", "ru").empty());
   assert(detect(U"שלום עולם", "il").empty());
@@ -65,6 +69,11 @@ int main() {
     for (auto c : profile.chars)
       assert(chars(profile.id).find(c) == chars(profile.id).rfind(c));
   }
+  assert(lagStart("tbh", "tbh tuv") == 0);
+  assert(lagStart("hello tbh tu", "tbh tuv") == 6);
+  assert(lagStart("fixed", "tbh tuv") == Id::npos);
+  assert(lagStart("git tbh", "tbh tuv") == Id::npos);
+  assert(lagStart("t", "tbh tuv") == Id::npos);
   Stream s;
   for (auto c : std::u32string_view(U"hello  akuo  guko"))
     s.push(c, "us");

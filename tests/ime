@@ -110,6 +110,12 @@ run_one russian system field.py no "ghbdtn vbh" "привет мир" ru prose u
 run_one ru-en system field.py no "руддщ цщкдв" "hello world" us prose ru
 run_one he-ru system field.py no "עינגאמ הני" "привет мир" ru prose il
 run_one ru-he system field.py no "флгщ пглщ" "שלום עולם" il prose ru
+# The correction must fire on word two, before the first comma key
+# produces the Hebrew letter tav on the newly active layout.
+run_one reverse-handoff system field.py no "tbh tuvc את המקלדת שלי" "אני אוהב את המקלדת שלי" il prose us
+run_one reverse-lag system field.py no "tbh tuvc" "אני אוהב" il slow us
+run_one reverse-lag-changed system field.py no "tbh tuvc" "bad tuvc" "" slow-changed us
+run_one reverse-initialism system field.py no "tbh this looks good" "tbh this looks good" "" prose us
 run_one reverse-mixed system field.py no "message  akuo  guko" "message  שלום  עולם" il prose us
 run_one reverse-password system field.py no "akuo guko" "akuo guko" "" password us
 run_one reverse-disabled system field.py no "akuo guko" "akuo guko" "" prose us '["us","ru"]'
