@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="autopilot-icon-title">
+  <title id="autopilot-icon-title">אוטוPilot</title>
+  <!-- Split keycap walls (source brass -> target teal) framing a swept autopilot delta. Edge stroke keeps the tile visible on dark UI. -->
+  <rect x="4" y="4" width="504" height="504" rx="114" fill="#0e1118" stroke="#2b3240" stroke-width="8"/>
+  <g fill="none" stroke-width="46" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 212 100 H 158 A 58 58 0 0 0 100 158 V 354 A 58 58 0 0 0 158 412 H 212" stroke="#d9b177"/>
+    <path d="M 300 100 H 354 A 58 58 0 0 1 412 158 V 354 A 58 58 0 0 1 354 412 H 300" stroke="#5cc9b0"/>
+  </g>
+  <path d="M 180 168 L 348 256 L 180 344 L 222 256 Z" fill="#f2ede4"/>
+</svg>

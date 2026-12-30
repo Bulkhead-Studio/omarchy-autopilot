@@ -1,6 +1,16 @@
-<h1><img src="assets/banner.svg" width="820" alt="אוטוPilot — Hebrew to English for Omarchy"></h1>
+<p align="center">
+  <img src="assets/omarchy-autopilot-banner.svg" width="820" alt="אוטוPilot — Hebrew layout correction for Omarchy" />
+</p>
 
-[![Omarchy 4.6.1](https://img.shields.io/badge/Omarchy-4.6.1-81a1c1)](https://omarchy.org/) [![MIT License](https://img.shields.io/badge/license-MIT-a3be8c)](LICENSE)
+<p align="center">
+  <a href="https://omarchy.org/"><img src="https://img.shields.io/badge/Omarchy-4.6.1-5cc9b0?style=flat-square&labelColor=101116" alt="Omarchy 4.6.1" /></a>
+  <a href="scripts/check-invariants.py"><img src="https://img.shields.io/badge/Checks-Self--Tested-3f9972?style=flat-square&labelColor=101116" alt="Self-tested invariants" /></a>
+  <a href="SECURITY.md"><img src="https://img.shields.io/badge/Privacy-Local_Only-3f9972?style=flat-square&labelColor=101116" alt="Local-only privacy boundary" /></a>
+  <a href="DECISIONS.md"><img src="https://img.shields.io/badge/Decisions-DECISIONS.md-efe9df?style=flat-square&labelColor=101116" alt="Design decisions" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-efe9df?style=flat-square&labelColor=101116" alt="MIT License" /></a>
+</p>
+
+---
 
 **אוטוPilot** catches English typed on the standard Israeli keyboard layout. It uses a local statistical model. A correction switches compatible Hyprland keyboards to US English and plays a short optional chirp.
 

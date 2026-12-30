@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="autopilot-title autopilot-desc">
+  <title id="autopilot-title">אוטוPilot</title>
+  <desc id="autopilot-desc">אוטוPilot — Local Hebrew-to-English keyboard layout correction for Omarchy.</desc>
+  <defs>
+    <radialGradient id="surface" cx="28%" cy="32%" r="88%">
+      <stop offset="0%" stop-color="#171b24"/>
+      <stop offset="55%" stop-color="#0e1017"/>
+      <stop offset="100%" stop-color="#08090d"/>
+    </radialGradient>
+    <radialGradient id="aura" cx="80%" cy="50%" r="34%">
+      <stop offset="0%" stop-color="#5cc9b0" stop-opacity="0.24"/>
+      <stop offset="52%" stop-color="#d9b177" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#5cc9b0" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Unified 1280x320 Bulkhead Studio card frame (dark + light theme safe) -->
+  <rect x="0.5" y="0.5" width="1279" height="319" rx="18" fill="url(#surface)" stroke="#252a35" stroke-width="1"/>
+  <rect x="1" y="1" width="1278" height="318" rx="17.5" fill="url(#aura)"/>
+
+  <!-- Left: display wordmark + whisper subtitle -->
+  <g transform="translate(96 0)">
+    <text x="-3" y="170" direction="ltr" fill="#f2ede4" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Noto Sans Hebrew', 'Segoe UI', sans-serif" font-size="84" font-weight="700"><tspan unicode-bidi="isolate" letter-spacing="0">אוטו</tspan><tspan dx="5" letter-spacing="-2.8">Pilot</tspan></text>
+    <text x="1" y="218" fill="#8b877f" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', sans-serif" font-size="22" font-weight="400" letter-spacing="0.1">Hebrew layout correction for Omarchy.</text>
+  </g>
+
+  <!-- Right: the assets/icon.svg mark, untiled (same proportions) -->
+  <g transform="translate(1030 160) scale(0.55) translate(-256 -256)">
+    <g fill="none" stroke-width="46" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 212 100 H 158 A 58 58 0 0 0 100 158 V 354 A 58 58 0 0 0 158 412 H 212" stroke="#d9b177"/>
+      <path d="M 300 100 H 354 A 58 58 0 0 1 412 158 V 354 A 58 58 0 0 1 354 412 H 300" stroke="#5cc9b0"/>
+    </g>
+    <path d="M 180 168 L 348 256 L 180 344 L 222 256 Z" fill="#f2ede4"/>
+  </g>
+</svg>
