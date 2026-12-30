@@ -11,7 +11,7 @@ unit=omarchy-fcitx5.service
 
 # The module embeds both the detector and the absolute helper path.
 build_id() {
-  { printf '%s\n' "$root"; sha256sum scripts/ime ime/pilot.cpp ime/policy.h Model.js Openings.js; } |
+  { printf '%s\n' "$root"; sha256sum scripts/ime ime/pilot.cpp ime/policy.h ime/routes.h Languages.js Model.js Openings.js; } |
     sha256sum | cut -d' ' -f1
 }
 
@@ -37,17 +37,20 @@ case ${1:-} in
     rm -f -- "$addon" "$lib/libautopilot.so"
     systemctl --user restart "$unit"
     exit ;;
+  check) ;;
   stage) root=${2:?} ;;
   install) ;;
-  *) echo "Usage: scripts/ime status|install|remove" >&2; exit 2 ;;
+  *) echo "Usage: scripts/ime status|install|remove|check" >&2; exit 2 ;;
 esac
 for tool in g++ python3 pkg-config; do
   command -v "$tool" >/dev/null || fail 13 "Missing build tool: $tool"
 done
 pkg-config --exists Fcitx5Core json-c || fail 13 "Missing Fcitx5Core or json-c development files"
-mkdir -p "$lib" "$(dirname "$addon")" "$config"
-exec 9>"$lib/install.lock"
-flock -n 9 || fail 14 "An installation is already in progress"
+if [[ $1 != check ]]; then
+  mkdir -p "$lib" "$(dirname "$addon")" "$config"
+  exec 9>"$lib/install.lock"
+  flock -n 9 || fail 14 "An installation is already in progress"
+fi
 build=$(build_id)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -67,18 +70,41 @@ keys=str.maketrans(s[3],s[1])
 def literal(word):
     return 'U'+json.dumps(word.translate(keys),ensure_ascii=False)
 with Path(sys.argv[1],"table.h").open("a") as header:
+    profiles = json.loads(Path("Languages.js").read_text().split("const profiles = ",1)[1])
+    vocab = {}
+    header.write("struct Profile { std::string_view id; std::u32string_view chars; };\nconstexpr Profile profiles[]={\n")
+    for index, (lang, data) in enumerate(profiles.items()):
+        header.write("{" + json.dumps(lang) + ",U" + json.dumps(data["chars"],ensure_ascii=False) + "},\n")
+        for prefix, (start, end) in data["ranges"].items():
+            for suffix in data["suffixes"][start+1:end-1].split(" "):
+                word = prefix + suffix
+                vocab[word] = index if word not in vocab else None
+    header.write("};\nconstexpr char words[]=\n")
+    offsets = []
+    size = 0
+    for word,index in sorted(vocab.items()):
+        if index is not None:
+            offsets.append(size)
+            header.write(json.dumps(str(index)+word)[:-1] + '\\0"\n')
+            size += len(word)+2
+    header.write(";\nconstexpr unsigned wordOffsets[]={" + ",".join(map(str,offsets)) + "};\n")
     for name in ["soft","protect"]:
         header.write("constexpr std::u32string_view "+name+"[]={"+','.join(map(literal,rules[name]))+"};\n")
     pairs=['{'+literal(a)+','+literal(b)+'}' for a,words in rules["follow"].items() for b in words]
     header.write("constexpr std::u32string_view links[][2]={"+','.join(pairs)+"};\n")
 PY
+if [[ $1 == check ]]; then
+  g++ -std=c++20 -O2 -Wall -Wextra -Werror -I"$tmp" tests/routes.cpp -o "$tmp/test"
+  "$tmp/test"
+  exit
+fi
 g++ -std=c++20 -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-z,defs -I"$tmp" ime/pilot.cpp \
   $(pkg-config --cflags --libs Fcitx5Core json-c) -o "$tmp/libautopilot.so"
 cat > "$tmp/addon" <<CFG
 # Autopilot build $build
 [Addon]
 Name=אוטוPilot
-Comment=Compose Hebrew-layout corrections in supported text fields
+Comment=Correct keyboard layouts in supported text fields
 Category=Module
 Version=1
 Library=$lib/libautopilot

@@ -13,7 +13,7 @@ for child in $(cat "/proc/$pid/task/$pid/children"); do
   read -r actual name state parent group session tty foreground rest < "/proc/$child/stat"
   [[ "$actual" == "$child" && "$parent" == "$pid" && "$tty" != 0 &&
      "$group" == "$foreground" && "$pid" == "$(agent_pid)" ]] || continue
-  scripts/layout us
+  scripts/layout us il
   if [[ ${1:-} == sound ]]; then exec pw-play assets/chirp.wav; fi
   exit 0
 done

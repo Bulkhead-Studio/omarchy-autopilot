@@ -1,16 +1,28 @@
 #!/bin/bash
-# Select a fixed layout on a compatible seat. Never interpolate device names.
-# INVARIANT: "all" is valid only when every keyboard shares the same pair.
-# Read back the result because a successful IPC call can still leave drift.
+# Resolve absolute XKB indices on the current seat. Never interpolate device names.
+# INVARIANT: no switch on disagreement, duplicate/variant targets or stale source.
 set -euo pipefail
-case ${1:-} in us|il) ;; *) exit 2 ;; esac
-pair=$(hyprctl -j devices | jq -er '[.keyboards[].layout] | unique | if length == 1 then .[0] else empty end')
-case "$pair:$1" in
-  us,il:us|il,us:il) index=0 ;;
-  us,il:il|il,us:us) index=1 ;;
-  *) exit 2 ;;
-esac
+case ${1:-} in status|us|il|ru) ;; *) exit 2 ;; esac
+snapshot() {
+  hyprctl -j devices | jq -ce '
+    [.keyboards[] | {layout, variant:(.variant // ""), active_layout_index}] | unique
+    | select(length == 1) | .[0]
+    | (.layout | split(",")) as $l | (.variant | split(",")) as $v
+    | .active_layout_index as $i
+    | select(($i|type) == "number" and $i >= 0 and $i < ($l|length) and $i == ($i|floor))
+    | [range(0;$l|length) as $n | $l[$n] as $id |
+       select((["us","il","ru"]|index($id)) != null and ($v[$n] // "") == ""
+          and ([$l[]|select(. == $id)]|length) == 1) | {key:$id,value:$n}] | from_entries as $slots
+    | {active:(if $slots[$l[$i]] == $i then $l[$i] else "" end),
+       available:($slots|keys), slots:$slots, layouts:$l, variants:$v}'
+}
+before=$(snapshot)
+if [[ $1 == status ]]; then
+  jq -c '{active,available}' <<< "$before"
+  exit
+fi
+index=$(jq -er --arg to "$1" --arg from "${2:-}" '
+  select(.active != "" and (.active == $from or $from == "") and (.available|length) >= 2)
+  | .slots[$to] // empty' <<< "$before")
 hyprctl switchxkblayout all "$index" >/dev/null
-hyprctl -j devices | jq -e --arg pair "$pair" --argjson n "$index" '
-  (.keyboards | length > 0) and all(.keyboards[]; .layout == $pair and .active_layout_index == $n)
-' >/dev/null
+snapshot | jq -e --argjson before "$before" --arg to "$1" '. == ($before | .active=$to)' >/dev/null

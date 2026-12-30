@@ -1,8 +1,10 @@
-// Physical IL -> US pairs for the stock Israeli layout.
+// Physical key translation for standard XKB layouts.
 // Use independent word evidence before committing a reversible edit.
 // The bundled table contains biased, quantized log likelihood ratios.
+.pragma library
 .import "Model.js" as Model
 .import "Openings.js" as Openings
+.import "Languages.js" as Languages
 
 function map(text, inverse) {
     const from = inverse ? Model.us + "'" : Model.il + ","
@@ -40,7 +42,8 @@ function phraseScore(word, afterOpening) {
 
 // Keep whitespace offsets intact. Wait for a whole word before deciding
 // whether a leading Hebrew token belongs to the English phrase.
-function context(text) {
+function context(text, state) {
+    state.total = state.strong = state.lettersSeen = state.ctx = state.value = state.len = 0
     const rules = Openings.rules
     const words = text.split(" ")
     let start = 0, offset = 0
@@ -61,22 +64,104 @@ function context(text) {
             } else if (!rules.soft.includes(key) && ((first && rules.protect.includes(word)) || value <= 0)) {
                 start = offset+word.length+1
             }
+            if (value <= 0 || start > offset) state.strong = state.total = state.lettersSeen = 0
+            else {
+                state.total += value
+                state.lettersSeen += word.length
+                if (value >= 3 && word.length >= 2) state.strong++
+            }
         }
         offset += word.length+1
     }
     return {start, waiting:false}
 }
 
-function candidate(text) {
-    let total = 0, letters = 0, strong = 0, words = 0
-    for (let word of text.split(" ")) {
-        if (!word.length) continue
-        const value = phraseScore(word, ++words === 2 && total >= 12)
-        if (value <= 0) { total = letters = strong = 0; continue }
-        total += value
-        letters += word.length
-        if (word.length >= 2 && value >= 3) strong++
+// Completed words are scored at their space boundary. During ordinary
+// typing only one trigram of the current word changes.
+function candidate(state,c) {
+    const index = Model.il.indexOf(c)+1
+    if (!index) state.value = -Infinity
+    const slot = state.ctx*30+index
+    state.value += parseInt(Model.weights.slice(slot*2,slot*2+2),16)-127
+    state.ctx = slot % 900
+    state.len++
+    if (state.value <= 0) return 0
+    const strong = state.strong + (state.len >= 2 && state.value >= 36 ? 1 : 0)
+    const letters = state.lettersSeen + state.len
+    const total = state.total + state.value/12
+    if (strong >= 2 && letters >= 7 && total >= 20) return 2
+    return letters >= 6 && total >= 12 ? 1 : 0
+}
+
+// All layouts share the same ordered physical keys. A word shared by two
+// languages is ambiguous even when one is disabled. Never break ties by order.
+const layouts = Object.keys(Languages.profiles)
+function language(word) {
+    if (word.length < 2 || word.length > 16) return ""
+    const key = word.slice(0,2), token = " " + word.slice(2) + " "
+    let found = ""
+    for (const id of layouts) {
+        const profile = Languages.profiles[id]
+        const range = profile.ranges[key]
+        if (!range || !profile.suffixes.slice(range[0],range[1]).includes(token)) continue
+        if (found) return ""
+        found = id
     }
-    const ready = strong >= 2 && letters >= 7 && total >= 20
-    return { ready, warn: letters >= 6 && total >= 12 }
+    return found
+}
+
+function source(c) {
+    if (c >= "a" && c <= "z") return "us"
+    if (c >= "א" && c <= "ת") return "il"
+    if ((c >= "а" && c <= "я") || c === "ё") return "ru"
+    return ""
+}
+
+function accepts(id,c) {
+    return c === " " || Languages.profiles[id].chars.includes(c)
+}
+
+function translate(text, from, to) {
+    const a = Languages.profiles[from].chars, b = Languages.profiles[to].chars
+    let result = ""
+    for (const c of text) {
+        const i = a.indexOf(c)
+        result += i < 0 ? c : b[i]
+    }
+    return result
+}
+
+// Require two consecutive, unambiguous words in the same target profile.
+// Offsets always refer to raw keystrokes, including repeated spaces.
+function stream() {
+    return {word:"",previous:"",letters:0,span:0,total:0,strong:0,lettersSeen:0,ctx:0,value:0,len:0}
+}
+function push(state,c,from) {
+    if (c === " ") {
+        if (state.word) {
+            const id = language(state.word)
+            if (!id || id === from || id !== state.previous)
+                state.span = state.letters = 0
+            state.previous = id !== from ? id : ""
+            if (state.previous) {
+                state.letters += state.word.length
+                state.span += state.word.length
+            }
+            state.word = ""
+        }
+        if (state.span) state.span++
+        return ""
+    }
+    const i = Languages.profiles[from].chars.indexOf(c)
+    if (state.word.length <= 16) state.word += Languages.profiles.us.chars[i]
+    if (!state.previous || state.letters + state.word.length < 6 || state.word.length < 2) return ""
+    return language(state.word) === state.previous ? state.previous : ""
+}
+
+// Keep identifiers, URL fragments, paths and command lines out of new routes.
+function prose(prefix) {
+    const line = prefix.slice(prefix.lastIndexOf("\n") + 1)
+    return (!line || /[ \t]$/.test(line)) &&
+           !/[\/@#=$<>_{}|\\:`]/.test(line) &&
+           !/^\s*(sudo|git|npm|pnpm|yarn|cargo|python3?|pip|curl|echo|docker|cd|ls|make|ssh|bash|sh|const|let|var|def|return)\s/.test(line)
 }

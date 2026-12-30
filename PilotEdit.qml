@@ -3,7 +3,6 @@
 // Edits invalidate corrections. Focus loss stops remapping but keeps explicit undo.
 import QtQuick
 import "Pilot.js" as Pilot
-import "Model.js" as Model
 
 TextEdit {
     id: field
@@ -11,7 +10,21 @@ TextEdit {
     wrapMode: TextEdit.Wrap
     inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
     property string mode: "auto"
-    property bool english: false
+    // Standalone editors infer the source. The widget supplies a verified seat.
+    property string activeLayout: "auto"
+    property var languages: ["us","il","ru"]
+    property string from: ""
+    property string to: ""
+    property int runStart: 0
+    property var stream: Pilot.stream()
+    readonly property bool legacy: from === "il" && languages.includes("us")
+    readonly property bool lookup: from !== "il" || languages.includes("ru")
+    property bool converting: false
+    property bool nativeTarget: false
+    readonly property bool english: converting && to === "us"
+    readonly property bool nativeEnglish: nativeTarget && to === "us"
+    onLanguagesChanged: resetRun()
+    onActiveLayoutChanged: layoutChanged(activeLayout)
     property bool canRevert: false
     property bool ready: false
     property bool awaitingWord: false
@@ -20,12 +33,14 @@ TextEdit {
     property int since: 12
     signal alert()
     signal layoutRequested(string target)
-    property bool nativeEnglish: false
 
     function layoutChanged(target) {
-        if (!canRevert) return
-        if (target === "us") nativeEnglish = true
-        else if (nativeEnglish) nativeEnglish = english = false
+        if (!canRevert) {
+            if (from && target !== from) resetRun()
+            return
+        }
+        if (target === to) nativeTarget = true
+        else nativeTarget = converting = false
     }
 
     Timer {
@@ -33,16 +48,18 @@ TextEdit {
         interval: 5000
         onTriggered: {
             // Keep only the range for explicit undo until the next edit.
-            if (field.canRevert) field.english = false
+            if (field.canRevert) field.converting = false
             else field.resetRun()
         }
     }
     Timer { id: quiet; interval: 1000 }
 
     function resetRun() {
-        idle.stop()
-        start = length
-        nativeEnglish = canRevert = english = awaitingWord = ready = false
+        if (from) stream = Pilot.stream()
+        if (idle) idle.stop()
+        runStart = start = length
+        from = to = ""
+        nativeTarget = canRevert = converting = awaitingWord = ready = false
         since = 12
     }
     // TextEdit.clear() is itself undoable. Assigning text clears Qt's history.
@@ -61,7 +78,7 @@ TextEdit {
     onCursorPositionChanged: if (!writing) resetRun()
     onSelectedTextChanged: if (!writing) resetRun()
     onActiveFocusChanged: if (!activeFocus) {
-        if (canRevert) english = false
+        if (canRevert) converting = false
         else resetAll()
     }
 
@@ -71,16 +88,16 @@ TextEdit {
     }
     function replaceTail(inverse) {
         if (!eligible() || start >= length) return false
-        const next = Pilot.map(getText(start,length),inverse)
+        const next = Pilot.translate(getText(start,length), inverse ? to : from, inverse ? from : to)
         writing = true
         remove(start,length)
         insert(start,next)
         cursorPosition = length
         writing = false
         ready = false
-        nativeEnglish = false
-        canRevert = english = !inverse
-        layoutRequested(inverse ? "il" : "us")
+        nativeTarget = false
+        canRevert = converting = !inverse
+        layoutRequested(inverse ? from : to)
         idle.restart()
         return true
     }
@@ -110,38 +127,64 @@ TextEdit {
         return nativeEnglish && /^[ -~]$/.test(c)
     }
     function handle(c, scan) {
-        if (!english && canRevert) resetRun()
-        // US characters may reach Qt before the compositor event.
-        if (english && /^[a-z]$/.test(c)) nativeEnglish = true
-        const native = isUS(c,scan)
-        const neutral = english && /^[A-Z0-9!?@#$%&*()_,+-]$/.test(c)
-        if (!eligible() || c.length !== 1 || (c !== " " && !native && !neutral && !Model.il.includes(c))) {
-            resetRun()
-            return false
+        if (!converting && canRevert) resetRun()
+        if (!eligible() || c.length !== 1) { resetRun(); return false }
+        const script = Pilot.source(c)
+        if (converting) {
+            // Keys queued during the desktop switch can still have the old layout.
+            if (script === to && !nativeTarget) nativeTarget = true
+            if (script && script !== from && script !== to) { resetRun(); return false }
+            const native = to === "us" ? isUS(c,scan) : (script === to || (!script && nativeTarget))
+            writing = true
+            insert(length,native ? c : Pilot.translate(c,from,to))
+            cursorPosition = length
+            writing = false
+            idle.restart()
+            return true
         }
-        // Keep the editor responsive even for long, unbroken streams.
-        if (!english && length - start >= 96) resetRun()
+        if (length-runStart >= 48 || (script && from && script !== from)) resetRun()
+        if (!from) {
+            const id = activeLayout === "auto" ? (script || (c === "," ? "us" : "il")) : activeLayout
+            if (languages.length < 2 || !languages.includes(id) || c === " " || (script && script !== id)) return false
+            from = id
+        }
+        if (!Pilot.accepts(from,c)) { resetRun(); return false }
         writing = true
-        insert(length, english && !native ? Pilot.map(c,false) : c)
+        insert(length,c)
         cursorPosition = length
         writing = false
         idle.restart()
-        if (english) return true
         since++
-        const tail = getText(start,length)
+        const target = lookup ? Pilot.push(stream,c,from) : ""
         if (c === " ") {
-            const context = Pilot.context(tail)
-            awaitingWord = context.waiting
-            if (context.start || awaitingWord) ready = false
-            start += context.start
+            if (legacy && stream.previous !== "ru") {
+                const context = Pilot.context(getText(start,length),stream)
+                awaitingWord = context.waiting
+                if (context.start || awaitingWord) ready = false
+                start += context.start
+            }
             return true
         }
-        if (awaitingWord) return true
-        const evidence = Pilot.candidate(tail)
-        ready = mode !== "alert" && evidence.ready
+        let warn = false, likely = false
+        ready = false
+        if (target && !(legacy && target === "us") && languages.includes(target)) {
+            const offset = length - stream.span - stream.word.length
+            if (Pilot.prose(getText(Math.max(0,offset-256),offset))) {
+                start = offset
+                to = target
+                likely = true
+            }
+        }
+        if (!likely && legacy && stream.previous === "ru") return true
+        if (!likely && legacy && !awaitingWord) {
+            const evidence = Pilot.candidate(stream,c)
+            likely = evidence === 2
+            warn = evidence > 0 && (mode !== "auto" || length-start >= 14)
+            to = "us"
+        }
+        ready = mode !== "alert" && likely
         const converted = mode === "auto" && correct()
-        const suspicious = evidence.warn && (mode !== "auto" || tail.length >= 14)
-        if ((converted || (suspicious && since >= 12)) && !quiet.running) {
+        if ((converted || (likely && mode !== "auto") || (warn && since >= 12)) && !quiet.running) {
             quiet.start()
             since = 0
             alert()

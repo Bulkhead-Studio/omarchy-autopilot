@@ -12,13 +12,21 @@
 
 ---
 
-**אוטוPilot** catches English typed on the standard Israeli keyboard layout. It uses a local statistical model. A correction switches compatible Hyprland keyboards to US English and plays a short optional chirp.
+**אוטוPilot** fixes phrases typed with the wrong keyboard layout. It works offline in all six directions between US English, Hebrew and Russian. A correction switches compatible Hyprland keyboards to the intended layout and can play a short chirp.
+
+| Typed | Corrected | Switch |
+| --- | --- | --- |
+| `akuo guko` | שלום עולם | English to Hebrew |
+| `יקךךם 'םרךג` | hello world | Hebrew to English |
+| `ghbdtn vbh` | привет мир | English to Russian |
 
 <img src="assets/panel.png" width="475" alt="System-wide scope and the temporary writing panel">
 
 ## Start here
 
-Click the keyboard icon or run `omarchy-shell guydada.autopilot toggle`. The panel works by itself. For other apps, click **Install Fcitx module**, then choose **Selected apps** or **System-wide**. Scope and sound preferences persist.
+Click the keyboard icon or run `omarchy-shell guydada.autopilot toggle`. The panel works by itself. For other apps, click **Install Fcitx module**, then choose **Selected apps** or **System-wide**. Scope, layouts and sound preferences persist.
+
+Under **Layouts**, choose at least two installed standard layouts. Autopilot enables every supported layout by default, including on upgrade. With three selected, it looks for evidence that consecutive words belong to the same destination. If the evidence is ambiguous, it waits. Extra layouts can stay installed in any order. Correction pauses while an unsupported or deselected layout is active.
 
 | Scope | Where correction runs |
 | --- | --- |
@@ -26,15 +34,15 @@ Click the keyboard icon or run `omarchy-shell guydada.autopilot toggle`. The pan
 | Selected apps | Choose from open app IDs. Click a checked ID to remove it. A browser rule covers the whole browser. |
 | System-wide | Supported Fcitx fields, excluding fields marked sensitive, password, URL, email, numeric or input-method disabled. |
 
-**Text fields.** Hebrew appears immediately without an input-method underline. A likely mistake is replaced only if the field reports the exact expected text at the cursor and there is no selection. A changed range cancels correction. The detector keeps up to five seconds of continuity between keystrokes. For ambiguous openings such as `גם` (“also” or the keys for “do”), it checks the next word before including the opening. Without surrounding-text support, the plugin can signal and switch layouts only.
+**Text fields.** Typing appears immediately without an input-method underline. A likely mistake is replaced only if the field reports the exact expected text at the cursor and there is no selection. A changed range cancels correction. The detector keeps up to five seconds of continuity between keystrokes. For ambiguous openings such as `גם` (“also” or the keys for “do”), it checks the next word before including the opening. Without surrounding-text support, only Hebrew to English detection can signal and switch layouts. It leaves the text alone.
 
-**Codex CLI.** In Omarchy’s dedicated Foot agent window, automatic detection signals and switches to English for subsequent keystrokes. It leaves the terminal draft intact. The [foreground check](scripts/codex-switch) requires the packaged Codex binary running directly under Foot. It excludes tmux, wrappers and ordinary shells.
+**Codex CLI.** Terminal features only handle English typed on the Hebrew layout. In Omarchy’s dedicated Foot agent window, automatic detection signals and switches to English for subsequent keystrokes. It leaves the terminal draft intact. The [foreground check](scripts/codex-switch) requires the packaged Codex binary running directly under Foot. It excludes tmux, wrappers and ordinary shells.
 
 **One-phrase correction.** In a supported terminal, press **Ctrl+Alt+I** before typing. Start within five seconds. This explicit mode uses temporary composition, which the terminal may underline. Escape cancels, Return commits without submitting and a pause commits the original. Never arm it for a secret or shell command.
 
 <img src="assets/apps.png" width="365" alt="Selected apps with an example terminal checked">
 
-**Panel draft** has separate Auto, Assist and Alert modes. Ctrl+Enter accepts a suggestion and Ctrl+Z restores a reversible correction and Hebrew. Copy anything you wish to keep before closing. Closing clears this draft.
+**Panel draft** has separate Auto, Assist and Alert modes. Ctrl+Enter accepts a suggestion and Ctrl+Z restores the original keystrokes and source layout for the current correction. Other apps use their own undo behavior. Copy anything you wish to keep before closing. Closing clears this draft.
 
 ## Install
 
@@ -63,4 +71,6 @@ If Fcitx fails to load the module, check `journalctl --user -u omarchy-fcitx5.se
 
 Tested under Omarchy 4.6.1 on ARM64. Clients must send supported input-method events. App IDs can differ from window classes. An app that omits or mislabels field metadata can defeat field exclusions. Embedded terminals may look like ordinary text fields. Choose Selected apps to limit exposure.
 
-Short words, names and punctuation can be ambiguous. The model can miss a correction or translate part of a mixed phrase. The desktop switch requires all keyboards to share the US and Israeli pair. See [verification](AGENTS.md), [tradeoffs](DECISIONS.md) and [model generation](scripts/build.py).
+Short words, names and punctuation can be ambiguous. Unfamiliar words may be missed or only part of a phrase may change. Autopilot targets unshifted keys on standard `us`, `il` and `ru` layouts. It skips duplicate layout IDs and variants such as Dvorak. Hyprland keyboards must agree on the layout list, variants and current index. Keep the widget enabled for app corrections.
+
+See [verification](AGENTS.md), [tradeoffs](DECISIONS.md), [layout profiles](scripts/languages.py) and [Hebrew to English scoring](scripts/build.py).

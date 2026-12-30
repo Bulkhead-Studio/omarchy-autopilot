@@ -23,8 +23,8 @@ Panel {
     readonly property bool audible: policy.sound
     readonly property bool available: ime.result === 0 && !ime.running
     property var runningApps: []
-    function save(scope, apps, sound) {
-        const next = {scope: scope, apps: apps, sound: sound}
+    function save(scope, apps, sound, languages) {
+        const next = {scope: scope, apps: apps, sound: sound, languages: languages || policy.languages}
         saveFailed = false
         preferences.setText(JSON.stringify(next) + "\n")
     }
@@ -70,6 +70,55 @@ Panel {
         if (opened) ime.run(false)
         if (!opened) runningApps = []
     }
+    // One coalesced, asynchronous seat query per layout/config change.
+    // Fcitx reads this metadata only on a likely correction. No text is shared.
+    property string activeLayout: ""
+    property string availableIds: ""
+    readonly property var supported: availableIds ? availableIds.split(",") : []
+    readonly property string enabledIds: supported.filter(id => policy.languages.includes(id)).join(",")
+    readonly property var enabledLayouts: enabledIds ? enabledIds.split(",") : []
+    FileView {
+        id: snapshot
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/autopilot-" + Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") + ".json"
+        atomicWrites: true
+        printErrors: false
+    }
+    function updateSeat(data) {
+        const ids = Scope.languages(data.available || [])
+        availableIds = ids.join(",")
+        activeLayout = ids.includes(data.active) ? data.active : ""
+        if (moduleName !== "preview" && Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE"))
+            snapshot.setText(JSON.stringify({active:activeLayout,available:ids}) + "\n")
+    }
+    Process {
+        id: discover
+        property bool pending: false
+        command: ["timeout","1",keyboard.helper,"status"]
+        function refresh() {
+            if (running) pending = true
+            else running = true
+        }
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: {
+                if (discover.pending) return
+                try { root.updateSeat(JSON.parse(text)) }
+                catch (e) { root.updateSeat({}) }
+            }
+        }
+        onExited: {
+            if (pending) { pending = false; Qt.callLater(refresh) }
+        }
+    }
+    Timer { id: refreshSeat; interval: 25; onTriggered: discover.refresh() }
+    Component.onCompleted: discover.refresh()
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (event.name === "activelayout" || event.name === "configreloaded")
+                refreshSeat.restart()
+        }
+    }
     property bool audioError: false
     property string mode: "auto"
     Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
@@ -90,25 +139,27 @@ Panel {
     Process {
         id: keyboard
         property string desired: ""
+        property string desiredSource: ""
         property string applying: ""
         property bool failed: false
         readonly property string helper: decodeURIComponent(Qt.resolvedUrl("scripts/layout").toString().replace(/^file:\/\//, ""))
-        function request(target) {
-            if (target !== "us" && target !== "il") return
+        function request(target, source) {
+            if (!root.enabledLayouts.includes(target)) return
+            desiredSource = source
             desired = target
             failed = false
             if (running) return
             applying = target
-            command = ["timeout", "1", helper, target]
+            command = ["timeout", "1", helper, target, source]
             running = true
         }
         onExited: code => {
             if (desired !== applying) {
-                request(desired)
+                request(desired, desiredSource)
                 return
             }
             failed = code !== 0
-            if (!failed && panel.focusTarget) panel.focusTarget.layoutChanged(applying)
+            if (panel.focusTarget) panel.focusTarget.layoutChanged(failed ? "" : applying)
         }
     }
     KeyboardPanel {
@@ -228,6 +279,24 @@ Panel {
                     }
                 }
                 Rectangle { width: parent.width; height: 1; color: Commons.Color.foreground; opacity: 0.22 }
+                Row {
+                    spacing: Style.space(8)
+                    Caption { anchors.verticalCenter: parent.verticalCenter; text: strings.t("languages") }
+                    Repeater {
+                        model: root.supported
+                        Button {
+                            required property string modelData
+                            bordered: true
+                            selected: root.policy.languages.includes(modelData)
+                            text: strings.t(modelData)
+                            onClicked: {
+                                root.save(root.policy.scope,root.policy.apps,root.audible,
+                                          Scope.toggle(root.policy.languages,modelData))
+                                edit.forceActiveFocus()
+                            }
+                        }
+                    }
+                }
                 Caption { text: strings.t("draft"); font.bold: true }
                 Item {
                     width: parent.width
@@ -271,6 +340,8 @@ Panel {
                             width: viewport.width
                             height: Math.max(contentHeight,viewport.height)
                             mode: root.mode
+                            languages: root.enabledLayouts
+                            activeLayout: root.activeLayout
                             Accessible.name: strings.t("editor")
                             color: Commons.Color.foreground
                             selectionColor: Commons.Color.accent
@@ -284,16 +355,7 @@ Panel {
                                 else if (r.y+r.height > viewport.contentY+viewport.height)
                                     viewport.contentY = r.y+r.height-viewport.height
                             }
-                            onLayoutRequested: target => keyboard.request(target)
-                            Connections {
-                                target: Hyprland
-                                function onRawEvent(event) {
-                                    if (event.name !== "activelayout" || !edit.canRevert) return
-                                    const name = event.parse(2)[1]
-                                    if (name === "English (US)") edit.layoutChanged("us")
-                                    if (name === "Hebrew") edit.layoutChanged("il")
-                                }
-                            }
+                            onLayoutRequested: target => keyboard.request(target, edit.canRevert ? edit.from : edit.to)
                             onAlert: {
                                 body.count++
                                 if (root.audible && !tone.running) tone.running = true
@@ -308,7 +370,9 @@ Panel {
                         anchors.verticalCenter: parent.verticalCenter
                         color: Commons.Color.accent
                         text: strings.t(keyboard.failed ? "layoutError" : root.audioError ? "mutedError"
-                                      : edit.nativeEnglish ? "switched" : edit.english ? "english"
+                                      : root.enabledLayouts.length < 2 ? "needLayouts"
+                                      : !root.enabledLayouts.includes(root.activeLayout) ? "paused"
+                                      : edit.converting ? "switched"
                                       : edit.ready ? "possible" : "waiting")
                     }
                     Row {

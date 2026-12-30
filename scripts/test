@@ -6,8 +6,13 @@ cd "$(dirname "$0")/.."
 export QT_QPA_PLATFORM=offscreen
 /usr/lib/qt6/bin/qmltestrunner -input tests
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/keys"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/keys" "$tmp/policy" "$tmp/autopilot-isolated.json" "$tmp/omarchy/autopilot.json"; rmdir "$tmp/omarchy" "$tmp"' EXIT
+mkdir "$tmp/omarchy"
+g++ -std=c++20 tests/policy.cpp -ljson-c -o "$tmp/policy"
+"$tmp/policy" "$tmp"
 g++ -std=c++17 -fPIC tests/keys.cpp $(pkg-config --cflags --libs Qt6Quick) -o "$tmp/keys"
 "$tmp/keys"
 tests/layout
+python3 scripts/languages.py --check
+scripts/ime check
 tests/setup

@@ -15,7 +15,7 @@ fcitx5 -D --disable=notifications,cloudpinyin,superwhisper >fcitx.log 2>&1 &
 sleep .6
 if [[ "$CLIENT" == direct || "$CLIENT" == shell ]]; then
   cmd=(/usr/bin/sleep 5)
-  if [[ "$CLIENT" == direct ]]; then cmd=(/usr/bin/codex --sandbox read-only); fi
+  if [[ "$CLIENT" == direct ]]; then cmd=("$CODEX_BIN" --sandbox read-only); fi
   foot -c /dev/null --app-id=org.omarchy.agent env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TERM=foot HOME="$HOME" CODEX_HOME="$HOME/codex" "${cmd[@]}" >foot.log 2>&1 &
   sleep 1.3
   hyprctl | jq -e '.class=="org.omarchy.agent"' >/dev/null
@@ -24,7 +24,7 @@ elif [[ "$CLIENT" == terminal || "$CLIENT" == agent ]]; then
   if [[ "$CLIENT" == agent ]]; then app=org.omarchy.agent; fi
   foot -c /dev/null --app-id="$app" tmux -S "$socket" -f /dev/null new-session \
       env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TERM=tmux-256color HOME="$HOME" CODEX_HOME="$HOME/codex" \
-      /usr/bin/codex --sandbox read-only >foot.log 2>&1 &
+      "$CODEX_BIN" --sandbox read-only >foot.log 2>&1 &
   sleep 1.3
   tmux -S "$socket" capture-pane -p | grep 'OpenAI Codex' >/dev/null
 else
@@ -38,7 +38,24 @@ if [[ "$ARM" == yes ]]; then
   wtype -M ctrl -M alt -k i -m alt -m ctrl
   sleep .1
 fi
-if [[ "$ARM" == pause ]]; then
+if [[ "$ARM" == enable || "$ARM" == disable ]]; then
+  scope=system
+  if [[ "$ARM" == disable ]]; then
+    scope=panel
+    wtype -d 15 -- "${SAMPLE%% *} "
+    SAMPLE="${SAMPLE#* }"
+  fi
+  printf '{"scope":"%s","sound":false}\n' "$scope" > preference
+  mv preference "$HOME/.config/omarchy/autopilot.json"
+  sleep .15
+  wtype -d 15 -- "$SAMPLE"
+elif [[ "$ARM" == expire ]]; then
+  wtype -d 15 -- "${SAMPLE%% *} "
+  sleep 5.25
+  wtype -d 15 -- "${SAMPLE#* }"
+elif [[ "$ARM" == timing ]]; then
+  wtype -d 3 -- "$SAMPLE"
+elif [[ "$ARM" == pause ]]; then
   wtype -d 15 -- "${SAMPLE%% *} "
   sleep 1.9
   wtype -d 15 -- "${SAMPLE#* }"

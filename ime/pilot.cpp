@@ -1,12 +1,13 @@
-// Hebrew goes straight to ordinary fields. Before replacing, verify the exact
-// contiguous suffix at an unselected caret in the same input context.
+// Ordinary input goes straight to ordinary fields. Before replacing, verify the
+// exact contiguous suffix at an unselected caret in the same input context.
 // INVARIANT: Automatic terminal detection cannot rewrite or submit input.
 // The explicit one-phrase shortcut uses Fcitx composition in the terminal.
 #include "policy.h"
-#include "table.h"
+#include "routes.h"
 #include <algorithm>
 #include <fcitx-utils/event.h>
 #include <fcitx-utils/misc.h>
+#include <fcitx-utils/unixfd.h>
 #include <fcitx-utils/utf8.h>
 #include <fcitx/addonfactory.h>
 #include <fcitx/addonmanager.h>
@@ -17,6 +18,8 @@
 #include <fcitx/inputpanel.h>
 #include <fcitx/instance.h>
 #include <string_view>
+#include <sys/inotify.h>
+#include <unistd.h>
 using namespace fcitx;
 // An unarmed agent window keeps numeric evidence only. The two preceding
 // symbol indices select the next trigram. No terminal draft is retrieved.
@@ -51,25 +54,33 @@ struct Phrase : InputContextProperty {
   bool armed = false;
   bool composing = false;
   bool bridge = false;
+  routes::Id from, to;
+  routes::Stream stream;
+  uint64_t deadline = 0, revision = 0;
+  Policy detection;
   std::unique_ptr<EventSourceTime> timer;
   void clear() {
     pending.clear();
+    from = to = {};
+    stream.clear();
     tracking = false;
     evidence = {};
     composing = armed = bridge = false;
+    deadline = 0;
     if (timer)
       timer->setEnabled(false);
   }
-  std::string text(bool en, size_t length = std::u32string_view::npos) const {
+  std::string text(bool convert,
+                   size_t length = std::u32string_view::npos) const {
     std::string result;
     for (auto c : std::u32string_view(pending).substr(0, length)) {
-      auto index = il.find(c);
-      if (c == ' ')
-        result += ' ';
-      else if (en)
-        result += us[index];
-      else
-        result += Key::keySymToUTF8(Key::keySymFromUnicode(c));
+      if (convert && c != U' ') {
+        const auto index = routes::chars(from).find(c);
+        if (index == routes::Id::npos)
+          return {};
+        c = routes::chars(to)[index];
+      }
+      result += Key::keySymToUTF8(Key::keySymFromUnicode(c));
     }
     return result;
   }
@@ -128,6 +139,49 @@ struct Phrase : InputContextProperty {
 };
 class Pilot final : public AddonInstance {
   Instance *instance;
+  // Watch the directory because the widget saves by atomic rename. Cached
+  // settings only gate detection. Always re-read before an edit or switch.
+  UnixFD changes;
+  std::unique_ptr<EventSourceIO> watch;
+  Policy::Settings settings;
+  bool watching = false;
+  uint64_t revision = 1;
+  void watchSettings() {
+    const auto path = Policy::directory();
+    if (path.empty())
+      return;
+    changes.give(inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
+    if (!changes.isValid() ||
+        inotify_add_watch(changes.fd(), path.c_str(),
+                          IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM |
+                              IN_DELETE | IN_DELETE_SELF | IN_MOVE_SELF) < 0)
+      return;
+    watch = instance->eventLoop().addIOEvent(
+        changes.fd(), IOEventFlag::In,
+        [this](EventSourceIO *, int fd, IOEventFlags) {
+          alignas(inotify_event) char buffer[4096];
+          bool reload = false;
+          ssize_t count;
+          while ((count = read(fd, buffer, sizeof buffer)) > 0) {
+            for (ssize_t pos = 0; pos < count;) {
+              auto e = reinterpret_cast<const inotify_event *>(buffer + pos);
+              if (e->mask & (IN_IGNORED | IN_MOVE_SELF | IN_DELETE_SELF))
+                watching = false;
+              if ((e->mask & IN_Q_OVERFLOW) ||
+                  (e->len && std::string_view(e->name) == "autopilot.json"))
+                reload = true;
+              pos += sizeof(*e) + e->len;
+            }
+          }
+          if (reload) {
+            settings = Policy::load();
+            ++revision;
+          }
+          return true;
+        });
+    settings = Policy::load();
+    watching = bool(watch);
+  }
   SimpleInputContextPropertyFactory<Phrase> property;
   std::vector<std::unique_ptr<HandlerTableEntry<EventHandler>>> handlers;
   static bool supported(InputContext *ic) {
@@ -148,7 +202,8 @@ class Pilot final : public AddonInstance {
     ic->inputPanel().setClientPreedit(t);
     ic->updatePreedit();
   }
-  static bool matches(const SurroundingText &field, std::string_view suffix) {
+  static bool matches(const SurroundingText &field, std::string_view suffix,
+                      bool checkProse) {
     if (!field.isValid() || field.anchor() != field.cursor() || !field.cursor())
       return false;
     const auto &content = field.text();
@@ -158,7 +213,10 @@ class Pilot final : public AddonInstance {
     if (size == utf8::INVALID_LENGTH || size < field.cursor())
       return false;
     auto end = utf8::ncharByteLength(content.begin(), field.cursor());
-    return std::string_view(content).substr(0, end).ends_with(suffix);
+    auto before = std::string_view(content).substr(0, end);
+    return before.ends_with(suffix) &&
+           (!checkProse ||
+            routes::prose(before.substr(0, before.size() - suffix.size())));
   }
 
   static void finish(InputContext *ic, Phrase *p, bool keep) {
@@ -175,20 +233,32 @@ class Pilot final : public AddonInstance {
       ic->commitString(text);
   }
   void expire(InputContext *ic, Phrase *p, uint64_t usec) {
+    // Keep an earlier wakeup instead of reprogramming the timer on every key.
+    auto deadline = now(CLOCK_MONOTONIC) + usec;
+    auto previous = p->deadline;
+    p->deadline = deadline;
+    if (previous && previous <= deadline)
+      return;
     if (!p->timer)
       p->timer = instance->eventLoop().addTimeEvent(
-          CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + usec, 1000,
-          [ic, p](EventSourceTime *, uint64_t) {
-            finish(ic, p, true);
+          CLOCK_MONOTONIC, deadline, 1000,
+          [ic, p](EventSourceTime *event, uint64_t) {
+            if (now(CLOCK_MONOTONIC) < p->deadline) {
+              event->setTime(p->deadline);
+              event->setOneShot();
+            } else
+              finish(ic, p, true);
             return true;
           });
     else
-      p->timer->setNextInterval(usec);
+      p->timer->setTime(deadline);
     p->timer->setOneShot();
   }
-  static void switchEnglish(const Policy &policy) {
-    startProcess(
-        {"/usr/bin/timeout", "1", std::string(root) + "/scripts/layout", "us"});
+  static void switchLayout(const Policy &policy, routes::Id from,
+                           routes::Id to) {
+    startProcess({"/usr/bin/timeout", "1",
+                  std::string(root) + "/scripts/layout", std::string(to),
+                  std::string(from)});
     if (policy.sound)
       startProcess({"/usr/bin/timeout", "1", "/usr/bin/pw-play",
                     std::string(root) + "/assets/chirp.wav"});
@@ -206,7 +276,8 @@ class Pilot final : public AddonInstance {
     if (!p->tracking) {
       if (c < 0x5d0 && key.code() != 24 && key.code() != 25)
         return;
-      if (!Policy::read(ic->program()).allowed ||
+      auto policy = watching ? p->detection : Policy::read(ic->program());
+      if (!policy.allowed || !policy.includes("il") || !policy.includes("us") ||
           !instance->inputMethod(ic).starts_with("keyboard-"))
         return;
       p->tracking = true;
@@ -214,7 +285,8 @@ class Pilot final : public AddonInstance {
     if (p->evidence.push(c)) {
       p->clear();
       auto policy = Policy::read(ic->program());
-      if (policy.allowed)
+      if (policy.allowed && policy.includes("il") && policy.includes("us") &&
+          Policy::compatible("il", "us"))
         startProcess({"/usr/bin/timeout", "1",
                       std::string(root) + "/scripts/codex-switch",
                       policy.sound ? "sound" : "quiet"});
@@ -234,6 +306,17 @@ class Pilot final : public AddonInstance {
     const bool terminal =
         ic->capabilityFlags().testAny(CapabilityFlag::Terminal) ||
         ic->program() == "org.omarchy.agent" || ic->program() == "foot";
+    if (watching) {
+      // The app ID is fixed for the lifetime of this Fcitx context.
+      if (p->revision != revision) {
+        if (!p->composing)
+          p->clear();
+        p->detection = Policy::lookup(settings, ic->program());
+        p->revision = revision;
+      }
+      if (!p->detection.allowed && !p->composing)
+        return;
+    }
     const auto mods = k.states() & KeyState::SimpleMask;
     const bool hotkey =
         terminal && mods == KeyState::Ctrl_Alt &&
@@ -245,7 +328,8 @@ class Pilot final : public AddonInstance {
       return;
     }
     if (hotkey) {
-      if (!Policy::read(ic->program()).allowed ||
+      auto policy = Policy::read(ic->program());
+      if (!policy.allowed || !policy.includes("il") || !policy.includes("us") ||
           !instance->inputMethod(ic).starts_with("keyboard-"))
         return;
       e.filterAndAccept();
@@ -259,38 +343,85 @@ class Pilot final : public AddonInstance {
       return;
     }
     const char32_t c = Key::keySymToUnicode(k.sym());
-    const bool mapped = il.find(c) != il.npos;
+    auto script = routes::script(c);
     if (p->bridge) {
-      if (mapped && !mods &&
-          (c >= 0x5d0 || (k.code() != 48 && k.code() != 61))) {
-        auto ch = us[il.find(c)];
+      if (c == ' ' && !mods)
+        return;
+      const auto index = routes::chars(p->from).find(c);
+      // Only bridge known old-layout characters. Punctuation can already
+      // belong to the new layout, so check its physical key as well.
+      const bool oldKey =
+          script == p->from ||
+          (p->from == "il" &&
+           ((c == U'/' && k.code() != 61) || (c == U'\'' && k.code() != 48) ||
+            (c == U',' && k.code() == 48))) ||
+          (p->from == "us" &&
+           ((c == U',' && k.code() == 59) || (c == U'.' && k.code() == 60) ||
+            (c == U';' && k.code() == 47)));
+      if (!mods && oldKey && index != routes::Id::npos) {
         e.filterAndAccept();
-        ic->commitString(std::string(1, ch));
+        ic->commitString(Key::keySymToUTF8(
+            Key::keySymFromUnicode(routes::chars(p->to)[index])));
         return;
       }
-      if (c != ' ')
-        p->clear();
+      p->clear();
       return;
     }
+    if (!terminal && !script.empty() && script != p->from &&
+        !p->pending.empty())
+      p->clear();
     if (p->pending.empty()) {
-      if (mods || !mapped || (c < 0x5d0 && k.code() != 24 && k.code() != 25)) {
+      if (script.empty()) {
+        if ((c == U'/' && k.code() == 24) || (c == U'\'' && k.code() == 25))
+          script = "il";
+        else if (c == U',' || c == U'.' || c == U';' || c == U'[' ||
+                 c == U']' || c == U'\'' || c == U'`')
+          script = "us";
+      }
+      if (mods || script.empty() || (terminal && script != "il")) {
         p->clear();
         return;
       }
       if (!ic->inputPanel().clientPreedit().empty() ||
           !instance->inputMethod(ic).starts_with("keyboard-") ||
-          !Policy::read(ic->program()).allowed) {
+          (script != "il" &&
+           !ic->capabilityFlags().testAny(CapabilityFlag::SurroundingText))) {
         p->clear();
         return;
       }
+      const auto policy = watching ? p->detection : Policy::read(ic->program());
+      if (!policy.allowed || !policy.includes(script)) {
+        p->clear();
+        return;
+      }
+      p->from = script;
     }
+    const bool mapped = routes::chars(p->from).find(c) != routes::Id::npos;
     if (!mods && (mapped || c == ' ')) {
       p->pending += c;
       p->composing = terminal;
       if (terminal)
         e.filterAndAccept();
       size_t skip = 0;
-      bool ready = p->ready(skip);
+      const auto match = terminal ? routes::Id{} : p->stream.push(c, p->from);
+      const bool originalPair = p->from == "il" && match != "ru";
+      bool ready = false;
+      if (originalPair) {
+        p->to = "us";
+        if (c != ' ' && il.find(c) == il.npos) {
+          finish(ic, p, true);
+          return;
+        }
+        if (p->stream.previous != "ru")
+          ready = p->ready(skip);
+      } else if (!match.empty()) {
+        p->to = match;
+        const size_t span = p->stream.span + p->stream.length;
+        if (span <= p->pending.size()) {
+          skip = p->pending.size() - span;
+          ready = true;
+        }
+      }
       if (skip == p->pending.size()) {
         finish(ic, p, true);
         return;
@@ -304,7 +435,9 @@ class Pilot final : public AddonInstance {
       }
       if (ready) {
         auto policy = Policy::read(ic->program());
-        if (!policy.allowed) {
+        const auto from = p->from, to = p->to;
+        if (!policy.allowed || !policy.includes(from) || !policy.includes(to) ||
+            !Policy::compatible(from, to)) {
           finish(ic, p, true);
           return;
         }
@@ -316,16 +449,19 @@ class Pilot final : public AddonInstance {
               !ic->surroundingText().isValid()) {
             // No dependable edit range. Preserve the draft and switch only.
             p->clear();
-            switchEnglish(policy);
+            if (originalPair)
+              switchLayout(policy, from, to);
             return;
           }
-          if (!matches(ic->surroundingText(), p->text(false))) {
+          if (!matches(ic->surroundingText(), p->text(false), !originalPair)) {
             p->clear();
             return;
           }
           e.filterAndAccept();
         }
         p->clear();
+        p->from = from;
+        p->to = to;
         p->bridge = true;
         expire(ic, p, 500000);
         if (terminal)
@@ -333,7 +469,7 @@ class Pilot final : public AddonInstance {
         else
           ic->deleteSurroundingText(-previous, previous);
         ic->commitString(text);
-        switchEnglish(policy);
+        switchLayout(policy, from, to);
       } else if (p->pending.size() >= 48)
         finish(ic, p, true);
       else {
@@ -365,6 +501,7 @@ class Pilot final : public AddonInstance {
 
 public:
   explicit Pilot(Instance *i) : instance(i) {
+    watchSettings();
     i->inputContextManager().registerProperty("autopilot", &property);
     handlers.push_back(i->watchEvent<EventType::InputContextKeyEvent>(
         EventWatcherPhase::PreInputMethod,

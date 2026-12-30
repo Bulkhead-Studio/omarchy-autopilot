@@ -1,41 +1,65 @@
 #!/bin/bash
-# Exercise the exact helper against a disposable Hyprland stand-in.
-# Never call the desktop during the automated suite.
+# Exercise real selection and readback with a disposable Hyprland stand-in.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/hyprctl" "$tmp/current"; rmdir "$tmp"' EXIT
-export PATH="$tmp:$PATH" current="$tmp/current"
-cat > "$tmp/hyprctl" <<'SH'
+trap 'rm -f "$tmp/hyprctl" "$tmp/current" "$tmp/requests"; rmdir "$tmp"' EXIT
+export PATH="$tmp:$PATH" current="$tmp/current" requests="$tmp/requests"
+cat > "$tmp/hyprctl" <<'STUB'
 #!/bin/bash
 set -eu
 case "$*" in
   "-j devices") cat "$current" ;;
-  "switchxkblayout all "[01])
+  "switchxkblayout all "[0-3])
+    echo "$3" >> "$requests"
     if [[ ${stuck:-} != yes ]]; then
       data=$(jq -c --argjson n "$3" '.keyboards[].active_layout_index=$n' "$current")
       echo "$data" > "$current"
-    fi
-    echo ok ;;
+    fi ;;
   *) exit 1 ;;
 esac
-SH
+STUB
 chmod +x "$tmp/hyprctl"
-reset() { printf '{"keyboards":[{"layout":"%s","active_layout_index":1},{"layout":"%s","active_layout_index":0}]}\n' "$1" "$2" > "$current"; }
-reset us,il us,il
-scripts/layout us
-jq -e 'all(.keyboards[]; .active_layout_index==0)' "$current" >/dev/null
-scripts/layout il
-jq -e 'all(.keyboards[]; .active_layout_index==1)' "$current" >/dev/null
-if stuck=yes scripts/layout us; then exit 1; fi
-reset il,us il,us
-scripts/layout us
-jq -e 'all(.keyboards[]; .active_layout_index==1)' "$current" >/dev/null
-for extra in us il,us us,il,fr; do
-  reset us,il "$extra"
-  before=$(cat "$current")
-  if scripts/layout us; then exit 1; fi
-  [[ $(cat "$current") == "$before" ]]
+seat() {
+  : > "$requests"
+  jq -n --arg a "$1" --arg b "${4:-$1}" --arg v "${3:-}" --argjson i "$2" --argjson j "${5:-$2}" \
+    '{keyboards:[{layout:$a,variant:$v,active_layout_index:$i},{layout:$b,variant:$v,active_layout_index:$j}]}' > "$current"
+}
+reject() {
+  if scripts/layout "$@" 2>/dev/null; then echo "unexpected switch to $1"; exit 1; fi
+  [[ ! -s "$requests" ]]
+}
+seat de,il,us,ru 0
+[[ $(scripts/layout status) == '{"active":"","available":["il","ru","us"]}' && ! -s "$requests" ]]
+seat ru,il,us 2 ',si2,'
+[[ $(scripts/layout status) == '{"active":"us","available":["ru","us"]}' && ! -s "$requests" ]]
+seat il,us,il 1
+[[ $(scripts/layout status) == '{"active":"us","available":["us"]}' && ! -s "$requests" ]]
+for order in us,il il,us us,ru,il il,ru,us ru,us,il ru,il,us us,il,ru il,us,ru de,il,ru,us us,fr,il,ara; do
+  IFS=, read -ra ids <<<"$order"
+  for src in "${!ids[@]}"; do
+    for dst in "${!ids[@]}"; do
+      [[ $src != "$dst" ]] || continue
+      seat "$order" "$src"
+      if [[ ${ids[src]} =~ ^(il|us|ru)$ && ${ids[dst]} =~ ^(il|us|ru)$ ]]; then
+        scripts/layout "${ids[dst]}" "${ids[src]}"
+        [[ $(cat "$requests") == "$dst" ]]
+      else
+        reject "${ids[dst]}" "${ids[src]}"
+      fi
+    done
+  done
 done
-if scripts/layout next; then exit 1; fi
-echo 'Verified absolute layouts, drift, reverse order, failed readback and unsupported keyboards'
+seat us,il,ru 0 ',si2,'
+reject il us
+scripts/layout ru us
+seat us,il,us 1; reject us il
+seat us,il 1 '' il,us; reject us il
+seat us,il 1 '' us,il 0; reject us il
+seat us,il 1; reject us ru; reject next; reject ru il
+seat us,il 0 'dvorak,'; reject il us
+seat us 0; reject il us
+seat us,il 1
+if stuck=yes scripts/layout us il; then exit 1; fi
+echo '{"keyboards":[]}' > "$current"; : > "$requests"; reject il us
+echo "Verified layout permutations, extra languages, variants, duplicates, active source and readback"

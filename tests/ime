@@ -18,8 +18,10 @@ STUB
 chmod +x "$lab/hyprctl" "$lab/app/scripts/"*
 chmod 700 "$lab/run"
 env -i PATH=/usr/bin:/bin HOME="$lab/home" scripts/ime stage "$lab/app"
-g++ -std=c++20 tests/policy.cpp -ljson-c -o "$lab/policy"
-"$lab/policy" "$lab/home/.config"
+if [[ ${1:-} != --timing ]]; then
+  g++ -std=c++20 tests/policy.cpp -ljson-c -o "$lab/policy"
+  "$lab/policy" "$lab/home/.config"
+fi
 cd "$lab"
 cat > home/codex/config.toml <<CFG
 model_provider = "localtest"
@@ -35,13 +37,17 @@ trust_level = "trusted"
 enabled = false
 CFG
 printf 'output * resolution 1024x768\nxwayland disable\nexec %s/session\n' "$lab" > sway.conf
+codex=$(command -v codex || true)
+all='["us","il","ru"]'
 run_one() {
+  if [[ -n ${ONLY:-} && ! $1 =~ $ONLY ]]; then return; fi
   local label=$1
   : > result
   rm -f focused preedit-seen
   : > layout
-  printf '{"scope":"%s","apps":["%s"],"sound":false}\n' "$2" "$3" > home/.config/omarchy/autopilot.json
-  env -i LANG=C.UTF-8 PATH=/usr/bin:/bin HOME="$lab/home" XDG_RUNTIME_DIR="$lab/run" \
+  printf '{"scope":"%s","apps":["%s"],"sound":false,"languages":%s}\n' "$2" "$3" "${10:-$all}" > home/.config/omarchy/autopilot.json
+  printf '{"active":"%s","available":["us","il","ru"]}\n' "${9:-il}" > run/autopilot-test.json
+  env -i CODEX_BIN="$codex" HYPRLAND_INSTANCE_SIGNATURE=test LANG=C.UTF-8 PATH=/usr/bin:/bin HOME="$lab/home" XDG_RUNTIME_DIR="$lab/run" \
     WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
     SAMPLE="$5" EXPECTED="$6" ARM="$4" CLIENT="${8:-terminal}" \
     dbus-run-session -- timeout 12 sway -c "$lab/sway.conf" >run.log 2>&1
@@ -49,8 +55,18 @@ run_one() {
   if ! grep -qx PASS result || [[ "$(cat layout)" != "$7" ]]; then
     echo "FAIL $label"; if [[ -e preedit-seen ]]; then echo "Unexpected preedit"; fi; grep -i 'autopilot' fcitx.log | head -4 || true; exit 1
   fi
-  echo "PASS $label"
+  if [[ $4 == timing ]]; then
+    awk -v label="$label" 'BEGIN {printf "%s", label} /^Handler_ns / {printf " %d", $2} END {print ""}' fcitx.log
+  else
+    echo "PASS $label"
+  fi
 }
+if [[ ${1:-} == --timing ]]; then
+  text=$(printf 'this is a typical message about the weather today %.0s' {1..8})
+  run_one ordinary system field.py timing "$text" "$text" "" prose us
+  run_one excluded apps ignored timing "$text" "$text" "" prose us
+  exit
+fi
 sample="יקךךם ים' שרק טםו"
 en="hello how are you"
 # Every case must exit with a matching draft and the expected number of switches.
@@ -71,7 +87,11 @@ run_one codex-hebrew system org.omarchy.agent no "שלום מה שלומך" "ש�
 run_one codex-deny apps different no "$sample" "$sample" "" agent
 run_one codex-explicit system org.omarchy.agent yes "$sample" "$en" us agent
 run_one stale-suffix system field.py no "יקךךם ים" "fixed ים" "" changed
-run_one direct-guard system org.omarchy.agent no "$sample" "$sample" us direct
+if [[ $(realpath -e "$codex" 2>/dev/null || true) == /usr/lib/openai-codex/bin/codex ]]; then
+  run_one direct-guard system org.omarchy.agent no "$sample" "$sample" us direct
+else
+  run_one standalone-guard system org.omarchy.agent no "$sample" "$sample" "" direct
+fi
 run_one shell-guard system org.omarchy.agent no "$sample" "$sample" "" shell
 run_one soft-opening system field.py no "יקט בשמ טםו יקךפ" "hey can you help" us prose
 run_one two-openers system field.py no "םי יקט ים' שרק טםו" "oh hey how are you" us prose
@@ -84,3 +104,21 @@ run_one spacing-preserved system field.py no "שלום  גם $sample" "שלום 
 run_one mid-sentence system field.py no "my name ןד קרמט שמג I am" "my name is erny and I am" us prose
 run_one weak-name system field.py no "my name ןד  קצצט  שמג" "my name is  emmy  and" us prose
 run_one strong-hebrew system field.py no "ןד שלום $sample" "ןד שלום $en" us prose
+
+run_one reverse system field.py no "akuo guko" "שלום עולם" il prose us
+run_one russian system field.py no "ghbdtn vbh" "привет мир" ru prose us
+run_one ru-en system field.py no "руддщ цщкдв" "hello world" us prose ru
+run_one he-ru system field.py no "עינגאמ הני" "привет мир" ru prose il
+run_one ru-he system field.py no "флгщ пглщ" "שלום עולם" il prose ru
+run_one reverse-mixed system field.py no "message  akuo  guko" "message  שלום  עולם" il prose us
+run_one reverse-password system field.py no "akuo guko" "akuo guko" "" password us
+run_one reverse-disabled system field.py no "akuo guko" "akuo guko" "" prose us '["us","ru"]'
+run_one reverse-other system field.py no "akuo guko" "akuo guko" "" prose de
+run_one reverse-code system field.py no "git akuo guko" "git akuo guko" "" prose us
+run_one reverse-stale system field.py no "akuo guko" "fixed guko" "" changed us
+run_one reverse-app apps field.py no "akuo guko" "שלום עולם" il prose us
+run_one reverse-excluded apps ignored no "akuo guko" "akuo guko" "" prose us
+run_one reverse-terminal system pilot-test no "akuo guko" "akuo guko" "" terminal us
+run_one enable-live panel field.py enable "akuo guko" "שלום עולם" il prose us
+run_one disable-live system field.py disable "akuo guko" "akuo guko" "" prose us
+run_one expiry system field.py expire "akuo guko" "akuo guko" "" prose us
