@@ -80,12 +80,22 @@ struct Phrase : InputContextProperty {
     std::u32string_view run(pending);
     size_t start = 0;
     bool likely = false;
+    bool afterOpening = false;
+    int beforeLast = 0;
     for (size_t i = 0; i < run.size(); ++i) {
       if (run[i] == ' ' && i == skip)
         ++skip;
       if (run[i] == ' ' && i > start) {
         auto word = run.substr(start, i - start);
         bool first = start == skip;
+        // Mirror Pilot.phraseScore, in twelfths. A weak ending can keep
+        // the range intact but cannot count as the second strong word.
+        if (afterOpening && word.size() >= 4 && review.word <= 0 &&
+            review.word >= -36 && beforeLast >= 24) {
+          review.total += 24 - review.word;
+          review.word = 24;
+        }
+        afterOpening = first && review.word >= 144;
         bool drop =
             (first && std::ranges::find(protect, word) != std::end(protect)) ||
             (review.word <= 0 &&
@@ -110,6 +120,7 @@ struct Phrase : InputContextProperty {
       }
       if (run[i] == ' ')
         start = i + 1;
+      beforeLast = review.word;
       likely = review.push(run[i]);
     }
     return likely;

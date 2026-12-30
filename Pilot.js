@@ -28,19 +28,31 @@ function score(word) {
     return result/12
 }
 
+// An unfamiliar ending can sink an otherwise convincing name. Only allow
+// this on word two after a high-confidence opening. Keep its weight below
+// the strong-word threshold so a third word still has to confirm the run.
+function phraseScore(word, afterOpening) {
+    const value = score(word)
+    if (afterOpening && word.length >= 4 && value <= 0 && value >= -3 &&
+        score(word.slice(0, -1)) >= 2) return 2
+    return value
+}
+
 // Keep whitespace offsets intact. Wait for a whole word before deciding
 // whether a leading Hebrew token belongs to the English phrase.
 function context(text) {
     const rules = Openings.rules
     const words = text.split(" ")
     let start = 0, offset = 0
+    let afterOpening = false
     for (let i = 0; i < words.length-1; ++i) {
         const word = words[i]
         if (!word.length && offset === start) start++
         if (word.length) {
             const first = start === offset
             const key = map(word,false)
-            const value = score(word)
+            const value = phraseScore(word, afterOpening)
+            afterOpening = first && value >= 12
             if ((first || value <= 0) && Object.prototype.hasOwnProperty.call(rules.follow,key)) {
                 let next = i+1
                 while (next < words.length && !words[next]) next++
@@ -56,10 +68,11 @@ function context(text) {
 }
 
 function candidate(text) {
-    let total = 0, letters = 0, strong = 0
+    let total = 0, letters = 0, strong = 0, words = 0
     for (let word of text.split(" ")) {
-        const value = score(word)
-        if (value <= 0 && word.length) { total = letters = strong = 0; continue }
+        if (!word.length) continue
+        const value = phraseScore(word, ++words === 2 && total >= 12)
+        if (value <= 0) { total = letters = strong = 0; continue }
         total += value
         letters += word.length
         if (word.length >= 2 && value >= 3) strong++

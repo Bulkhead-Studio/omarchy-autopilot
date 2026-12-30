@@ -81,3 +81,6 @@ run_one weak-middle system field.py no "בשמ 'ק עם אם איק דאםרק" 
 run_one brief-pause system field.py pause "$sample" "$en" us prose
 run_one two-spaces system field.py no "גם  טםו איןמל" "do  you think" us prose
 run_one spacing-preserved system field.py no "שלום  גם $sample" "שלום  גם $en" us prose
+run_one mid-sentence system field.py no "my name ןד קרמט שמג I am" "my name is erny and I am" us prose
+run_one weak-name system field.py no "my name ןד  קצצט  שמג" "my name is  emmy  and" us prose
+run_one strong-hebrew system field.py no "ןד שלום $sample" "ןד שלום $en" us prose

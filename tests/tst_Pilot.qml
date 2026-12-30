@@ -137,6 +137,34 @@ TestCase {
         type(raw(s))
         compare(edit.text,s)
     }
+    function test_midSentenceSwitch() {
+        const prefix = "hello world my name "
+        const middle = "ןד קרמט שמג"
+        const suffix = " I am typing in English"
+        type(prefix + middle)
+        compare(edit.text, prefix + "is erny and")
+        compare(requests.count, 1)
+        edit.layoutChanged("us")
+        type(suffix)
+        compare(edit.text, prefix + "is erny and" + suffix)
+    }
+    function test_weakNameUndo() {
+        const prefix = "my name "
+        const middle = raw("is  emmy  and")
+        type(prefix + middle)
+        compare(edit.text, prefix + "is  emmy  and")
+        verify(edit.revert())
+        compare(edit.text, prefix + middle)
+    }
+    function test_weakNameBoundaries() {
+        type(raw("is erny "))
+        verify(!edit.english)
+        compare(requests.count, 0)
+        edit.discard()
+        const prefix = raw("is ") + "שלום "
+        type(prefix + raw("hello how are you"))
+        compare(edit.text, prefix + "hello how are you")
+    }
     function test_clearEmpty(){
         type(raw("hello how are you"))
         edit.selectAll()
