@@ -20,3 +20,5 @@ The optional evaluation needs the Hebrew WebKitGTK 4.1 translation catalog. The 
 Use synthetic input for tests. Check the panel with both US and Israeli layouts. For a deliberate refresh of the bundled weights and tone run `python3 scripts/build.py` on a system with Hebrew gettext catalogs, then rerun verification.
 
 Use `tests/ime` for the optional [Fcitx module](ime/pilot.cpp). It runs synthetic drafts on isolated Sway displays with Foot, tmux, Codex CLI and GTK. It needs a private D-Bus socket and a writable temporary directory. Do not run these inputs against the live desktop.
+
+Work directly on `main` with linear commits (no feature branches, worktrees, or PRs); run the fast gate before pushing.
