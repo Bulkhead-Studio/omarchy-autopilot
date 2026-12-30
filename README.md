@@ -1,6 +1,6 @@
 <h1><img src="assets/banner.svg" width="820" alt="אוטוPilot — Hebrew to English for Omarchy"></h1>
 
-[![Omarchy 4.6.1](https://img.shields.io/badge/Omarchy-4.6.1-81a1c1)](https://omarchy.org/) [![GPL 3.0 or later](https://img.shields.io/badge/license-GPL--3.0--or--later-a3be8c)](LICENSE)
+[![Omarchy 4.6.1](https://img.shields.io/badge/Omarchy-4.6.1-81a1c1)](https://omarchy.org/) [![MIT License](https://img.shields.io/badge/license-MIT-a3be8c)](LICENSE)
 
 **אוטוPilot** catches English typed on the standard Israeli keyboard layout. It uses a local statistical model. A correction switches compatible Hyprland keyboards to US English and plays a short optional chirp.
 
@@ -29,9 +29,11 @@ Click the keyboard icon or run `omarchy-shell guydada.autopilot toggle`. The pan
 ## Install
 
 ```sh
-omarchy plugin add https://github.com/Guydada/omarchy-autopilot.git
+omarchy plugin add https://github.com/Bulkhead-Studio/omarchy-autopilot.git
 omarchy plugin enable guydada.autopilot --after omarchy.keyboard-layout
 ```
+
+[Bulkhead Studio](https://github.com/Bulkhead-Studio) maintains Autopilot. Existing installations keep the `guydada.autopilot` ID and can update in place.
 
 For app scopes, review [the module](ime/pilot.cpp) and [privacy notes](SECURITY.md). Setup requires Omarchy's Fcitx 5 service, g++, pkg-config, Python 3 and json-c. Finish typing before clicking **Install Fcitx module**. The button builds locally, restarts your input service and checks that Fcitx loaded the module. Fresh installs start in **Panel only**. Reinstalling restores your saved scope.
 
