@@ -1063,7 +1063,7 @@ def run_self_test() -> int:
         (p / "README.md").write_text(
             '![Demo banner](assets/demo-banner.svg)\n\n'
             '[![One](assets/badge-one.svg)](AGENTS.md)\n'
-            '[![Two](assets/badge-two.svg)](https://github.com/Guydada/agent-os)\n\n'
+            '[![Two](assets/badge-two.svg)](https://github.com/example/agent-os)\n\n'
             '## Start here\n\nClean.\n',
             encoding="utf-8",
         )

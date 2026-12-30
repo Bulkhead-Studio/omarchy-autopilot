@@ -4,7 +4,22 @@
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")/.."
 lab=$(mktemp -d /tmp/autopilot-lab.XXXXXXXX)
-trap 'rm -rf -- "$lab"' EXIT
+# Each case runs in private PID and network namespaces. Codex daemons call setsid
+# and outlive their terminal, but nothing outlives the namespace's first process.
+# If this script itself is killed, the parent-death signals end the namespace too.
+sandbox=(setpriv --pdeathsig KILL unshare --user --map-current-user --net
+  --pid --fork --kill-child --mount-proc)
+box=
+cleanup() {
+  if [[ -n $box ]]; then
+    # unshare returns only once every process in the namespace is gone.
+    pkill -KILL -P "$box" || kill -KILL "$box" 2>/dev/null || true
+    wait "$box" 2>/dev/null || true
+  fi
+  rm -rf -- "$lab"
+}
+trap cleanup EXIT
+"${sandbox[@]}" true || { echo "Cannot create the test sandbox (needs unprivileged user namespaces)"; exit 1; }
 cp tests/ime-session "$lab/session"
 cp tests/field.py "$lab/"
 mkdir -p "$lab"/{home/codex,run,app/scripts,app/assets}
@@ -35,6 +50,11 @@ requires_openai_auth = false
 trust_level = "trusted"
 [analytics]
 enabled = false
+[features]
+daemon_auto_start = false
+plugins = false
+remote_plugin = false
+apps = false
 CFG
 printf 'output * resolution 1024x768\nxwayland disable\nexec %s/session\n' "$lab" > sway.conf
 codex=$(command -v codex || true)
@@ -50,7 +70,10 @@ run_one() {
   env -i CODEX_BIN="$codex" HYPRLAND_INSTANCE_SIGNATURE=test LANG=C.UTF-8 PATH=/usr/bin:/bin HOME="$lab/home" XDG_RUNTIME_DIR="$lab/run" \
     WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
     SAMPLE="$5" EXPECTED="$6" ARM="$4" CLIENT="${8:-terminal}" \
-    dbus-run-session -- timeout 12 sway -c "$lab/sway.conf" >run.log 2>&1
+    "${sandbox[@]}" dbus-run-session -- timeout 12 sway -c "$lab/sway.conf" >run.log 2>&1 &
+  box=$!
+  wait "$box"
+  box=
   grep -q "Loaded addon autopilot" fcitx.log || { echo "Missing Fcitx module"; exit 1; }
   if ! grep -qx PASS result || [[ "$(cat layout)" != "$7" ]]; then
     echo "FAIL $label"; if [[ -e preedit-seen ]]; then echo "Unexpected preedit"; fi; grep -i 'autopilot' fcitx.log | head -4 || true; exit 1

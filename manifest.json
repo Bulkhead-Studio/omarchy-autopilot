@@ -1,10 +1,12 @@
 {
   "schemaVersion": 1,
-  "id": "guydada.autopilot",
+  "id": "studio.bulkhead.autopilot",
   "name": "אוטוPilot",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "author": "Bulkhead Studio",
+  "license": "MIT",
   "description": "Offline English, Hebrew and Russian keyboard correction with optional Fcitx 5 app scopes.",
+  "aliases": ["Autopilot", "Omarchy Autopilot"],
   "kinds": ["bar-widget"],
   "entryPoints": {"barWidget": "BarWidget.qml"},
   "barWidget": {

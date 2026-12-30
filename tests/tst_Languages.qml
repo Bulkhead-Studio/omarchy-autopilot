@@ -83,7 +83,7 @@ TestCase {
               "bonjour tout le monde","buenos dias amigos","como estas hoy","guten morgen welt",
               "ciao a tutti","ola bom dia","good morning everyone","git push origin main",
               "npm run dev","sudo echo akuo guko","https://akuo guko","/tmp/akuo guko",
-              "guy@akuo guko","const x = akuo guko","snake_case akuo guko",
+              "user@akuo guko","const x = akuo guko","snake_case akuo guko",
               "if (x > 42) return true","wxyz ufjdq","12345","hello שלום мир"],
           il:["שלום מה שלומך היום","בוקר טוב לכולם","אני רוצה לכתוב בעברית","תודה רבה","גם","היי מה קורה"],
           ru:["привет мир","как у тебя дела","добрый день","спасибо большое","я хочу писать по русски"],

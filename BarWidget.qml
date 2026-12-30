@@ -12,7 +12,7 @@ import qs.Commons as Commons
 
 Panel {
     id: root
-    moduleName: "guydada.autopilot"
+    moduleName: "studio.bulkhead.autopilot"
     ipcTarget: moduleName
     implicitWidth: icon.implicitWidth
     implicitHeight: icon.implicitHeight
@@ -188,16 +188,28 @@ Panel {
                 }
                 Item {
                     width: parent.width
-                    height: sound.implicitHeight
-                    Caption {
+                    height: Math.max(titleRow.implicitHeight, sound.implicitHeight)
+                    Row {
+                        id: titleRow
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "\u200eאוטוPilot"
-                        font.bold: true
-                        font.pixelSize: Style.font.subtitle
+                        spacing: Style.space(8)
+                        Caption {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "󰌌"
+                            font.pixelSize: Style.font.title
+                            color: root.available && root.policy.scope !== "panel" ? Commons.Color.accent : Commons.Color.popups.text
+                        }
+                        Caption {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "\u200eאוטוPilot"
+                            font.bold: true
+                            font.pixelSize: Style.font.subtitle
+                        }
                     }
                     Button {
                         id: sound
                         anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
                         text: strings.t(root.audible ? "sound" : "muted")
                         selected: root.audible
                         onClicked: { root.save(root.policy.scope,root.policy.apps,!root.audible); edit.forceActiveFocus() }

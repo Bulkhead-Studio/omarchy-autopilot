@@ -57,7 +57,31 @@ expect 0 status
 kill "$(cat "$lab/pid")"
 rm "$lab/pid"
 expect 12 status
+lib="$HOME/.local/lib/omarchy-autopilot"
+exec 8>"$lib/install.lock"
+flock 8
+expect 14 remove
+[[ -e $addon && -e $lib/libautopilot.so ]]
+exec 8>&-
 expect 0 remove
+[[ ! -e $addon && ! -e $lib ]]
 expect 10 status
+expect 0 remove
+[[ ! -e $lib ]]
+# Refuse to overwrite or delete an unrelated autopilot.conf.
+mkdir -p "$(dirname "$addon")"
+printf '[Addon]\nName=Other\nLibrary=/usr/lib/other\n' > "$addon"
+expect 15 install
+expect 15 remove
+grep -Fxq 'Library=/usr/lib/other' "$addon"
+rm -f "$addon"
+# Roll back a failed install so Fcitx is never left with an unloadable module.
+cat > "$lab/systemctl" <<'SH'
+#!/bin/bash
+exit 1
+SH
+chmod +x "$lab/systemctl"
+expect 12 install
+[[ ! -e $addon && ! -e $lib/libautopilot.so ]]
 cmp "$prefs" "$lab/original"
-echo "Verified setup, missing dependencies, real Fcitx load, repair, inactive service, removal and saved preferences"
+echo "Verified setup, missing dependencies, real Fcitx load, repair, inactive service, clean removal, addon guard, rollback and saved preferences"

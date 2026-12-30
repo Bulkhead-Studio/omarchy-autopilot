@@ -1,5 +1,7 @@
 # Privacy and security
 
+Use [private vulnerability reporting](https://github.com/Bulkhead-Studio/omarchy-autopilot/security/advisories/new) for sensitive reports. Send reports with synthetic examples and omit personal data, logs and desktop captures.
+
 Omarchy loads the panel into its unsandboxed shell. The optional native module runs inside Fcitx 5. Read [the field checks](ime/pilot.cpp) and [scope parser](ime/policy.h) before installing.
 
 When opened, the panel checks the local build and looks for its library path in the Fcitx service's Linux memory map. It does not read process memory. Installation and repair run [the installer](scripts/ime) as your user, restart Fcitx and keep your saved scope. If you previously chose System-wide, select Panel only before repair to limit correction to the draft.

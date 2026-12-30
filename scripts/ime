@@ -23,25 +23,43 @@ loaded() {
     grep -F " $lib/libautopilot.so" "/proc/$pid/maps" | grep -E '/libautopilot\.so$' >/dev/null
 }
 
+# Only touch an existing addon file if it belongs to this plugin.
+owned_addon() {
+  [[ -f $addon ]] && grep -Fxq "Library=$lib/libautopilot" "$addon"
+}
+
 # Exit codes are shared with the panel. Never restart the service on a check.
 fail() { echo "$2" >&2; exit "$1"; }
 case ${1:-} in
   status)
     [[ -e $addon || -e $lib/libautopilot.so ]] || fail 10 "App module not installed"
-    [[ -s $lib/libautopilot.so ]] && grep -Fxq "Library=$lib/libautopilot" "$addon" &&
+    [[ -s $lib/libautopilot.so ]] && owned_addon &&
       grep -Fxq "# Autopilot build $(build_id)" "$addon" || fail 11 "App module needs rebuilding"
     loaded || fail 12 "Fcitx has not loaded the app module"
     echo "App module loaded"
     exit 0 ;;
   remove)
-    rm -f -- "$addon" "$lib/libautopilot.so"
+    # Hold the lock so removal cannot delete it from under a running build.
+    if [[ -d $lib ]]; then
+      exec 9>"$lib/install.lock"
+      flock -n 9 || fail 14 "An installation is in progress"
+    fi
+    if [[ -e $addon ]] && ! owned_addon; then
+      fail 15 "Refusing to remove unrelated $addon"
+    fi
+    rm -f -- "$addon" "$addon.new" "$lib/libautopilot.so" "$lib/libautopilot.new" "$lib/install.lock"
+    rmdir -- "$lib" 2>/dev/null || true
     systemctl --user restart "$unit"
     exit ;;
   check) ;;
+  # Internal: tests only (installs into the caller's HOME/XDG dirs).
   stage) root=${2:?} ;;
   install) ;;
   *) echo "Usage: scripts/ime status|install|remove|check" >&2; exit 2 ;;
 esac
+if [[ $1 != check && -e $addon ]] && ! owned_addon; then
+  fail 15 "Refusing to overwrite unrelated $addon"
+fi
 for tool in g++ python3 pkg-config; do
   command -v "$tool" >/dev/null || fail 13 "Missing build tool: $tool"
 done
@@ -117,15 +135,36 @@ Type=SharedLibrary
 OnDemand=False
 Configurable=False
 CFG
+had_lib=0
+had_addon=0
+if [[ -f $lib/libautopilot.so ]]; then cp -p -- "$lib/libautopilot.so" "$tmp/prev.so"; had_lib=1; fi
+if [[ -f $addon ]]; then cp -p -- "$addon" "$tmp/prev.conf"; had_addon=1; fi
+rollback() {
+  if (( had_lib )); then
+    install -m 755 "$tmp/prev.so" "$lib/libautopilot.new" && mv -f "$lib/libautopilot.new" "$lib/libautopilot.so"
+  else
+    rm -f -- "$lib/libautopilot.so" "$lib/libautopilot.new"
+  fi
+  if (( had_addon )); then
+    install -m 644 "$tmp/prev.conf" "$addon.new" && mv -f "$addon.new" "$addon"
+  else
+    rm -f -- "$addon" "$addon.new"
+  fi
+  systemctl --user restart "$unit" >/dev/null 2>&1 || true
+}
 install -m 755 "$tmp/libautopilot.so" "$lib/libautopilot.new"
 mv -f "$lib/libautopilot.new" "$lib/libautopilot.so"
 install -m 644 "$tmp/addon" "$addon.new"
 mv -f "$addon.new" "$addon"
 if [[ $1 == install ]]; then
-  systemctl --user restart "$unit" || fail 12 "Could not restart $unit"
+  if ! systemctl --user restart "$unit"; then
+    rollback
+    fail 12 "Could not restart $unit"
+  fi
   for attempt in {1..20}; do
     if loaded; then echo "App module loaded"; exit 0; fi
     sleep 0.1
   done
+  rollback
   fail 12 "Check journalctl --user -u $unit for module loading errors"
 fi

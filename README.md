@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/omarchy-autopilot-banner.svg" width="820" alt="אוטוPilot — Hebrew layout correction for Omarchy" />
+  <img src="assets/omarchy-autopilot-banner.svg" width="820" alt="אוטוPilot — Offline English, Hebrew and Russian keyboard correction for Omarchy" />
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
 
 ## Start here
 
-Click the keyboard icon or run `omarchy-shell guydada.autopilot toggle`. The panel works by itself. For other apps, click **Install Fcitx module**, then choose **Selected apps** or **System-wide**. Scope, layouts and sound preferences persist.
+Click the keyboard icon or run `omarchy-shell studio.bulkhead.autopilot toggle`. The panel works by itself. For other apps, click **Install Fcitx module**, then choose **Selected apps** or **System-wide**. Scope, layouts and sound preferences persist.
 
 Under **Layouts**, choose at least two installed standard layouts. Autopilot enables every supported layout by default, including on upgrade. With three selected, it looks for evidence that consecutive words belong to the same destination. If the evidence is ambiguous, it waits. Extra layouts can stay installed in any order. Correction pauses while an unsupported or deselected layout is active.
 
@@ -48,29 +48,75 @@ Under **Layouts**, choose at least two installed standard layouts. Autopilot ena
 
 ```sh
 omarchy plugin add https://github.com/Bulkhead-Studio/omarchy-autopilot.git
-omarchy plugin enable guydada.autopilot --after omarchy.keyboard-layout
+omarchy plugin enable studio.bulkhead.autopilot --after omarchy.keyboard-layout
 ```
 
-[Bulkhead Studio](https://github.com/Bulkhead-Studio) maintains Autopilot. Existing installations keep the `guydada.autopilot` ID and can update in place.
+The panel draft works immediately. If `omarchy plugin list` shows an earlier Autopilot build under another ID, follow [Remove](#remove) with that ID first, but keep the preferences file. This version reads the same settings.
 
-For app scopes, review [the module](ime/pilot.cpp) and [privacy notes](SECURITY.md). Setup requires Omarchy's Fcitx 5 service, g++, pkg-config, Python 3 and json-c. Finish typing before clicking **Install Fcitx module**. The button builds locally, restarts your input service and checks that Fcitx loaded the module. Fresh installs start in **Panel only**. Reinstalling restores your saved scope.
-
-Opening the panel checks the module without restarting anything. After `omarchy plugin update guydada.autopilot`, open the panel and click **Repair Fcitx module** if prompted. This also handles a missing library or an older installation. If the widget still shows the previous version or the layout buttons are missing, run `omarchy restart shell` to reload the widget and refresh keyboard information.
+For app scopes, review [the module](ime/pilot.cpp) and [privacy notes](SECURITY.md). Finish typing before clicking **Install Fcitx module**. The button builds locally, restarts your input service and checks that Fcitx loaded the module. Fresh installs start in **Panel only**. Reinstalling restores your saved scope.
 
 For terminal setup or to see build errors, run the same installer directly.
 
 ```sh
-cd ~/.config/omarchy/plugins/guydada.autopilot
+cd ~/.config/omarchy/plugins/studio.bulkhead.autopilot
 scripts/ime install
 scripts/ime status
 ```
 
-If Fcitx fails to load the module, check `journalctl --user -u omarchy-fcitx5.service -b`. Run `scripts/ime remove` before removing the plugin.
+If Fcitx fails to load the module, check `journalctl --user -u omarchy-fcitx5.service -b`.
+
+### Dependencies
+
+Autopilot downloads nothing and needs no root access. Install anything missing with your package manager.
+
+| Needed for | Dependency |
+| --- | --- |
+| Panel and layout switching | Omarchy shell on Hyprland (`hyprctl`), Bash, `jq` and GNU `timeout` from coreutils |
+| Chirp sound (optional) | `pw-play` from PipeWire. Without it, correction still works and the panel reports that audio is unavailable. |
+| App scopes (optional) | Omarchy's Fcitx 5 service (`omarchy-fcitx5.service`) with the Fcitx 5 development files, `g++`, `pkg-config`, Python 3, `json-c` and `flock` from util-linux |
+
+## Update
+
+```sh
+omarchy plugin update studio.bulkhead.autopilot
+```
+
+Then open the panel. It checks the module without restarting anything. If you use app scopes, click **Repair Fcitx module** if prompted, or run `scripts/ime install` from the plugin folder. Repair rebuilds the module for the new version, restarts Fcitx and keeps your saved scope. It also handles a missing library or an older installation.
+
+If the widget still shows the previous version or the layout buttons are missing, run `omarchy restart shell` to reload the widget and refresh keyboard information.
+
+## Remove
+
+If you installed the Fcitx module, remove it first, while the plugin folder still exists. This deletes the module and its addon entry, then restarts Fcitx.
+
+```sh
+~/.config/omarchy/plugins/studio.bulkhead.autopilot/scripts/ime remove
+```
+
+Then remove the plugin.
+
+```sh
+omarchy plugin remove studio.bulkhead.autopilot
+```
+
+If you removed the plugin before unloading the optional module, remove the leftover files and restart Fcitx manually:
+
+```sh
+rm -f ~/.local/share/fcitx5/addon/autopilot.conf ~/.local/lib/omarchy-autopilot/libautopilot.so ~/.local/lib/omarchy-autopilot/install.lock
+rmdir ~/.local/lib/omarchy-autopilot 2>/dev/null || true
+systemctl --user restart omarchy-fcitx5.service
+```
+
+Your preferences are kept for a later reinstall. To delete them too, run `rm ~/.config/omarchy/autopilot.json`.
 
 ## Limits
 
-Tested under Omarchy 4.6.1 on ARM64. Clients must send supported input-method events. App IDs can differ from window classes. An app that omits or mislabels field metadata can defeat field exclusions. Embedded terminals may look like ordinary text fields. Choose Selected apps to limit exposure.
+Tested under Omarchy 4.6.1 (ARM64) and 4.6.3 (x86_64). Clients must send supported input-method events. App IDs can differ from window classes. An app that omits or mislabels field metadata can defeat field exclusions. Embedded terminals may look like ordinary text fields. Choose Selected apps to limit exposure.
 
 Short words, names and punctuation can be ambiguous. Unfamiliar words may be missed or only part of a phrase may change. Autopilot targets unshifted keys on standard `us`, `il` and `ru` layouts. It skips duplicate layout IDs and variants such as Dvorak. Hyprland keyboards must agree on the layout list, variants and current index. Keep the widget enabled for app corrections.
 
 See [verification](AGENTS.md), [tradeoffs](DECISIONS.md), [layout profiles](scripts/languages.py) and [Hebrew to English scoring](scripts/build.py).
+
+## License
+
+[Bulkhead Studio](https://github.com/Bulkhead-Studio) maintains Autopilot and releases it under the [MIT License](LICENSE).

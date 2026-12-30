@@ -253,6 +253,9 @@ class Pilot final : public AddonInstance {
       p->timer->setTime(deadline);
     p->timer->setOneShot();
   }
+  static bool helperPresent() {
+    return access((std::string(root) + "/scripts/layout").c_str(), X_OK) == 0;
+  }
   static void switchLayout(const Policy &policy, routes::Id from,
                            routes::Id to) {
     startProcess({"/usr/bin/timeout", "1",
@@ -304,7 +307,8 @@ class Pilot final : public AddonInstance {
       return;
     const auto policy = Policy::read(ic->program());
     if (!policy.allowed || !policy.includes(p->from) ||
-        !policy.includes(p->to) || !Policy::compatible(p->from, p->to)) {
+        !policy.includes(p->to) || !helperPresent() ||
+        !Policy::compatible(p->from, p->to)) {
       p->clear();
       return;
     }
@@ -333,7 +337,7 @@ class Pilot final : public AddonInstance {
       p->clear();
       auto policy = Policy::read(ic->program());
       if (policy.allowed && policy.includes("il") && policy.includes("us") &&
-          Policy::compatible("il", "us"))
+          helperPresent() && Policy::compatible("il", "us"))
         startProcess({"/usr/bin/timeout", "1",
                       std::string(root) + "/scripts/codex-switch",
                       policy.sound ? "sound" : "quiet"});
@@ -492,7 +496,7 @@ class Pilot final : public AddonInstance {
         auto policy = Policy::read(ic->program());
         const auto from = p->from, to = p->to;
         if (!policy.allowed || !policy.includes(from) || !policy.includes(to) ||
-            !Policy::compatible(from, to)) {
+            !helperPresent() || !Policy::compatible(from, to)) {
           finish(ic, p, true);
           return;
         }
